@@ -116,6 +116,15 @@ extern "C" {
         if (!msg.empty())
             EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error loading UserRadEnv: %s\n"), msg.c_str());
 
+        // When the buffer is too small the caller retries with a bigger buffer.
+        // Serve the retry from the result of the first call, so a dynamic variable isn't evaluated twice
+        // (ie %[cmd]% would run the command again) and the value matches the size returned.
+        static std::wstring cacheName;
+        static std::wstring cacheResult;
+        std::wstring cachedName, cachedResult;
+        cachedName.swap(cacheName);    // Only valid for the very next call
+        cachedResult.swap(cacheResult);
+
         DWORD ret = 0;
         const size_t len = lpName != nullptr ? wcslen(lpName) : 0;
 
@@ -213,7 +222,14 @@ extern "C" {
 #endif
         else
         {
-            if (lua_getglobal(L.get(), "GetEnvironmentVariable") != LUA_TFUNCTION)
+            bool haveResult = false;
+            std::wstring result;
+            if (!cachedName.empty() && _wcsicmp(cachedName.c_str(), lpName) == 0)
+            {
+                result.swap(cachedResult);
+                haveResult = true;
+            }
+            else if (lua_getglobal(L.get(), "GetEnvironmentVariable") != LUA_TFUNCTION)
             {
                 msg = L"GetEnvironmentVariable is not a function";
                 lua_pop(L.get(), 1);
@@ -229,7 +245,12 @@ extern "C" {
             }
             else
             {
-                const std::wstring result = LuaPopString(L.get());
+                result = LuaPopString(L.get());
+                haveResult = true;
+            }
+
+            if (haveResult)
+            {
                 if (result.size() < nSize)
                 {
                     wmemcpy_s(lpBuffer, nSize, result.c_str(), result.size() + 1);
@@ -238,8 +259,12 @@ extern "C" {
                         SetLastError(ERROR_ENVVAR_NOT_FOUND);
                 }
                 else
+                {
                     // Buffer too small, return the required size including the terminating null (same as GetEnvironmentVariableW)
                     ret = (DWORD) result.size() + 1;
+                    cacheName = lpName;
+                    cacheResult.swap(result);
+                }
             }
 
 #if 0
