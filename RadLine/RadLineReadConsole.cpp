@@ -601,26 +601,28 @@ extern "C" {
             }
 
             // nNumberOfCharsToRead == 1023 when used for "set /p"
-            if (complete && nNumberOfCharsToRead != 1023 && *lpNumberOfCharsRead > 2 && GetEnvironmentInt(L"RADLINE_TILDE", 1))
+            if (complete && nNumberOfCharsToRead != 1023 && *lpNumberOfCharsRead > 2 && *lpNumberOfCharsRead < nNumberOfCharsToRead
+                && GetEnvironmentInt(L"RADLINE_TILDE", 1))
             {
                 const wchar_t replace[] = L"%USERPROFILE%";
-                TCHAR* start = reinterpret_cast<TCHAR*>(lpBuffer);
-                TCHAR* found;
-                while ((found = wcschr(start, L'~')) != nullptr
-                    && static_cast<DWORD>(found - reinterpret_cast<TCHAR*>(lpBuffer)) < *lpNumberOfCharsRead)
+                // ReadConsoleW doesn't null terminate, bufstring does so the search stays within the line
+                bufstring cmd(reinterpret_cast<WCHAR*>(lpBuffer), nNumberOfCharsToRead, *lpNumberOfCharsRead);
+                const wchar_t* start = cmd.begin();
+                const wchar_t* found;
+                while ((found = wcschr(start, L'~')) != nullptr)
                 {
-                    const ptrdiff_t i = found - reinterpret_cast<TCHAR*>(lpBuffer);
+                    const ptrdiff_t i = found - cmd.begin();
                     if ((i == 0 || (i >= 1 && wcschr(L" =", found[-1]) != nullptr) || (i >= 2 && found[-1] == L'\"' && wcschr(L" =", found[-2]) != nullptr))
-                        && wcschr(L"\r\\ \"", found[1]) != nullptr)
+                        && found[1] != L'\0' && wcschr(L"\r\\ \"", found[1]) != nullptr)
                     {
-                        bufstring cmd(reinterpret_cast<TCHAR*>(lpBuffer), nNumberOfCharsToRead, *lpNumberOfCharsRead);
-                        cmd.replace(found, 1, replace);
-                        *lpNumberOfCharsRead = static_cast<DWORD>(cmd.length());
+                        if (!cmd.replace(found, 1, replace))
+                            break;  // Doesn't fit, leave the rest unchanged
                         start = found + ARRAYSIZE(replace) - 1;
                     }
                     else
                         start = found + 1;
                 }
+                *lpNumberOfCharsRead = static_cast<DWORD>(cmd.length());
             }
 
             // nNumberOfCharsToRead == 1023 when used for "set /p"

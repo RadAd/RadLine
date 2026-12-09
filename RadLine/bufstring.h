@@ -21,12 +21,19 @@ public:
     bufstring(wchar_t* buf, size_t size, size_t len)
         : m_buf(buf), m_size(size), m_len(len)
     {
+        assert(m_len < m_size);     // Need room for the terminating null
         m_buf[m_len] = L'\0';
         assert(m_buf[m_len] == L'\0');
     }
 
     typedef wchar_t* iterator;
     typedef const wchar_t* const_iterator;
+
+    // The maximum length, leaving room for the terminating null
+    size_t capacity() const { return m_size - 1; }
+
+    // Can the length grow by n
+    bool fits(size_t n) const { return m_len + n <= capacity(); }
 
     wchar_t* c_str() { return m_buf; }
     const wchar_t* c_str() const { return m_buf; }
@@ -46,38 +53,48 @@ public:
         assert(m_buf[m_len] == L'\0');
     }
 
-    void insert(size_t b, wchar_t c)
+    // The functions that grow the string return false, and leave it unchanged, if it doesn't fit
+
+    bool insert(size_t b, wchar_t c)
     {
         assert(b >= 0);
         assert(b <= m_len);
+        if (!fits(1))
+            return false;
         wmemmove(begin() + b + 1, begin() + b, m_len - b + 1);
         m_buf[b] = c;
         ++m_len;
         assert(m_buf[m_len] == L'\0');
+        return true;
     }
 
-    void insert(const wchar_t* b, wchar_t c)
+    bool insert(const wchar_t* b, wchar_t c)
     {
         assert(b >= begin());
         assert(b <= end());
+        if (!fits(1))
+            return false;
         wchar_t* lb = begin() + (b - begin());
         wmemmove(lb + 1, lb, end() - lb + 1);
         *lb = c;
         ++m_len;
         assert(m_buf[m_len] == L'\0');
+        return true;
     }
 
-    void insert(const wchar_t* b, const wchar_t* s)
+    bool insert(const wchar_t* b, const wchar_t* s)
     {
         assert(b >= begin());
         assert(b <= end());
         const size_t l = wcslen(s);
+        if (!fits(l))
+            return false;
         wchar_t* lb = begin() + (b - begin());
-        assert((m_len + l) < m_size);
         wmemmove(lb + l, lb, end() - lb + 1);
         wmemmove(lb, s, l);
         m_len += l;
         assert(m_buf[m_len] == L'\0');
+        return true;
     }
 
 #if 0
@@ -95,53 +112,53 @@ public:
     }
 #endif
 
-    void replace(const wchar_t* b, size_t l, std::wstring_view s)
+    bool replace(const wchar_t* b, size_t l, std::wstring_view s)
     {
-        assert(b >= begin());
-        assert(b <= end());
-        wchar_t* lb = begin() + (b - begin());
-        assert(l >= 0);
-        assert((lb + l) <= end());
-        int d = (int)(s.length() - l);
-        wmemmove(lb + l + d, lb + l, end() - lb - l + 1);
-        wmemmove(lb, s.data(), s.length());
-        m_len += d;
-        assert(m_buf[m_len] == L'\0');
+        return replace(b, l, s.data(), s.length());
     }
 
-    void replace(const wchar_t* b, size_t l, const wchar_t* s, size_t nl)
+    bool replace(const wchar_t* b, size_t l, const wchar_t* s, size_t nl)
     {
         assert(b >= begin());
         assert(b <= end());
         wchar_t* lb = begin() + (b - begin());
         assert(l >= 0);
         assert((lb + l) <= end());
-        int d = (int) (nl - l);
+        if (nl > l && !fits(nl - l))
+            return false;
+        const ptrdiff_t d = (ptrdiff_t) nl - (ptrdiff_t) l;
         wmemmove(lb + l + d, lb + l, end() - lb - l + 1);
         wmemmove(lb, s, nl);
         m_len += d;
         assert(m_buf[m_len] == L'\0');
+        return true;
     }
 
-    void replacecount(const wchar_t* b, size_t l, wchar_t c, size_t count)
+    bool replacecount(const wchar_t* b, size_t l, wchar_t c, size_t count)
     {
         assert(b >= begin());
         assert(b <= end());
         wchar_t* lb = begin() + (b - begin());
         assert(l >= 0);
         assert((lb + l) <= end());
-        int d = (int)(count - l);
+        if (count > l && !fits(count - l))
+            return false;
+        const ptrdiff_t d = (ptrdiff_t) count - (ptrdiff_t) l;
         wmemmove(lb + l + d, lb + l, end() - lb - l + 1);
         wmemset(lb, c, count);
         m_len += d;
         assert(m_buf[m_len] == L'\0');
+        return true;
     }
 
-    void append(const wchar_t* w, size_t l)
+    bool append(const wchar_t* w, size_t l)
     {
+        if (!fits(l))
+            return false;
         wmemmove(end(), w, l);
         m_len += l;
         m_buf[m_len] = L'\0';
+        return true;
     }
 
     size_t length() const

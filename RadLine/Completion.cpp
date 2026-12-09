@@ -329,7 +329,13 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
         const std::wstring_view match = getLongestMatch(list);
         bufstring_view::const_iterator refresh = line.end();
 
-        if (match.length() > (substr.length() - rp) || list.size() == 1)
+        if ((match.length() > (substr.length() - rp) || list.size() == 1)
+            && !line.fits(match.length() + 3))  // Most it can grow: the match, opening and closing quotes and a space
+        {
+            SHORT below = (SHORT)(line.length() / size.X - *i / size.X + 1);
+            DisplayMessage(hConsoleOutput, L"Line is too long to complete", size, below, extra);
+        }
+        else if (match.length() > (substr.length() - rp) || list.size() == 1)
         {
             bufstring_view r = p != params.end() ? *p : bufstring_view({ line.end(), line.end() });
 
