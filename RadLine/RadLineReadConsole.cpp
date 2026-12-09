@@ -1,5 +1,6 @@
 #pragma once
 #include "RadLineReadConsole.h"
+#include "DynEnv.h"
 
 #include "Completion.h"
 #include "WinHelpers.h"
@@ -9,6 +10,378 @@
 #include <RadReadConsole.h>
 
 #include <wchar.h>
+#include <wctype.h>
+#include <string>
+#include <vector>
+
+namespace
+{
+    std::wstring GetEnv(LPCWSTR name, bool orig = false)
+    {
+        typedef DWORD (WINAPI *FuncGetEnvironmentVariableW)(LPCWSTR, LPWSTR, DWORD);
+        const FuncGetEnvironmentVariableW pGetEnvironmentVariableW = orig && pOrigGetEnvironmentVariableW != nullptr
+            ? pOrigGetEnvironmentVariableW : static_cast<FuncGetEnvironmentVariableW>(&::GetEnvironmentVariableW);
+        std::wstring value(256, L'\0');
+        DWORD len = pGetEnvironmentVariableW(name, value.data(), (DWORD) value.size());
+        if (len >= value.size())
+        {
+            value.resize(len);
+            len = pGetEnvironmentVariableW(name, value.data(), (DWORD) value.size());
+            if (len >= value.size())
+                len = 0;
+        }
+        value.resize(len);
+        return value;
+    }
+
+    // Quote the command if it is just the path to an existing file (it may contain spaces or parentheses)
+    std::wstring QuoteIfFile(const std::wstring& s)
+    {
+        if (!s.empty() && s.front() != L'"' && GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return L'"' + s + L'"';
+        return s;
+    }
+
+    struct CmdChar
+    {
+        wchar_t c;
+        size_t pos;     // Position in the original line, npos if it came from an expanded variable
+    };
+
+    // Expand %var% the same as cmd does before parsing, as the parentheses are parsed after expansion
+    // (eg %PATH% often contains "Program Files (x86)")
+    // Returns false if the expansion can't be determined
+    bool ExpandVars(std::wstring_view line, std::vector<CmdChar>& out)
+    {
+        for (size_t i = 0; i < line.size(); ++i)
+        {
+            if (line[i] == L'%')
+            {
+                const size_t e = line.find(L'%', i + 1);
+                if (e != std::wstring_view::npos && e > i + 1)
+                {
+                    std::wstring name(line.substr(i + 1, e - i - 1));
+                    const size_t colon = name.find(L':');
+                    const bool modified = colon != std::wstring::npos;     // %var:~n,m% or %var:a=b%
+                    if (modified)
+                        name.resize(colon);
+
+                    std::wstring value;
+                    if (!name.empty())
+                        value = GetEnv(name.c_str(), true);    // Use the original so the Lua dynamic variables are not evaluated twice
+                    // cmd dynamic variables, only used if there isn't a real environment variable
+                    if (value.empty() && _wcsicmp(name.c_str(), L"CD") == 0)
+                    {
+                        WCHAR cd[MAX_PATH] = L"";
+                        value = std::wstring(cd, GetCurrentDirectoryW(ARRAYSIZE(cd), cd));
+                    }
+                    else if (value.empty() && _wcsicmp(name.c_str(), L"CMDCMDLINE") == 0)
+                        value = GetCommandLineW();
+
+                    if (!value.empty())
+                    {
+                        if (modified && value.find_first_of(L"\"()^&|<>%") != std::wstring::npos)
+                            return false;
+                        for (wchar_t c : value)
+                            out.push_back({ c, std::wstring_view::npos });
+                        i = e;
+                        continue;
+                    }
+                }
+            }
+            out.push_back({ line[i], i });
+        }
+        return true;
+    }
+
+    class CmdScanner
+    {
+    public:
+        CmdScanner(const std::vector<CmdChar>& s) : m_s(s) {}
+
+        // Find the ')' that need to be escaped so the command can be wrapped in parentheses
+        // Returns false if the command can't be safely wrapped
+        bool Scan(std::vector<size_t>& escape)
+        {
+            enum class Mode { Command, Args, AfterBlock } mode = Mode::Command;
+            int depth = 0;
+
+            while (true)
+            {
+                if (mode == Mode::Command)
+                {
+                    while (!AtEnd() && wcschr(L" \t;,=@", Peek()) != nullptr)
+                        ++m_i;
+                    if (AtEnd())
+                        break;
+                    if (Peek() == L'(')
+                    {
+                        ++m_i;
+                        ++depth;
+                        continue;
+                    }
+                    if (Peek() == L')')
+                    {
+                        if (depth == 0)
+                            return false;
+                        ++m_i;
+                        --depth;
+                        mode = Mode::AfterBlock;
+                        continue;
+                    }
+                    if (IsOperator())
+                    {
+                        SkipOperator();
+                        continue;
+                    }
+
+                    std::wstring name;
+                    if (!ReadWord(name, L" \t;,=()&|<>"))
+                        return false;
+                    if (name.empty())
+                        return false;
+
+                    if (name[0] == L':')    // Label or :: comment, would swallow the rest of the line
+                        return false;
+                    if (name.compare(0, 3, L"rem") == 0 && (name.size() == 3 || !iswalnum(name[3])))
+                        return false;   // Comment would swallow the rest of the line
+                    else if (name == L"if")
+                    {
+                        if (!ScanIfCondition())
+                            return false;
+                        mode = Mode::Command;
+                    }
+                    else if (name == L"for")
+                    {
+                        if (!ScanForHeader())
+                            return false;
+                        mode = Mode::Command;
+                    }
+                    else
+                        mode = Mode::Args;
+                }
+                else if (mode == Mode::Args)
+                {
+                    bool quote = false;
+                    while (!AtEnd())
+                    {
+                        const wchar_t c = Peek();
+                        if (c == L'"')
+                            quote = !quote;
+                        else if (quote)
+                            ;
+                        else if (c == L'^')
+                        {
+                            ++m_i;
+                            if (AtEnd())
+                                return false;   // Line continuation
+                        }
+                        else if ((c == L'>' || c == L'<') && Peek(1) == L'&')
+                            ++m_i;  // Redirection eg 2>&1
+                        else if (IsOperator())
+                            break;
+                        else if (c == L')')
+                        {
+                            if (depth > 0)
+                                break;
+                            // At the top level the ')' is a literal, but it would close the wrapping parentheses so escape it
+                            if (m_s[m_i].pos == std::wstring_view::npos)
+                                return false;   // From an expanded variable, can't escape it
+                            escape.push_back(m_s[m_i].pos);
+                        }
+                        ++m_i;
+                    }
+                    if (quote)
+                        return false;   // Wrapping ')' would be quoted
+                    if (AtEnd())
+                        break;
+                    if (Peek() == L')')
+                    {
+                        ++m_i;
+                        --depth;
+                        mode = Mode::AfterBlock;
+                    }
+                    else
+                    {
+                        SkipOperator();
+                        mode = Mode::Command;
+                    }
+                }
+                else if (mode == Mode::AfterBlock)
+                {
+                    SkipSpace();
+                    if (AtEnd())
+                        break;
+                    if (Peek() == L')')
+                    {
+                        if (depth == 0)
+                            return false;
+                        ++m_i;
+                        --depth;
+                    }
+                    else if (IsOperator())
+                    {
+                        SkipOperator();
+                        mode = Mode::Command;
+                    }
+                    else
+                    {
+                        const size_t save = m_i;
+                        std::wstring word;
+                        if (!ReadWord(word, L" \t()&|<>"))
+                            return false;
+                        if (word == L"else")
+                            mode = Mode::Command;
+                        else
+                        {
+                            m_i = save;     // eg redirection after the block
+                            mode = Mode::Args;
+                        }
+                    }
+                }
+            }
+
+            return depth == 0;  // Otherwise cmd will ask for More?
+        }
+
+    private:
+        bool AtEnd() const { return m_i >= m_s.size(); }
+        wchar_t Peek(size_t o = 0) const { return (m_i + o) < m_s.size() ? m_s[m_i + o].c : L'\0'; }
+
+        void SkipSpace()
+        {
+            while (!AtEnd() && (Peek() == L' ' || Peek() == L'\t'))
+                ++m_i;
+        }
+
+        bool IsOperator() const { return Peek() == L'&' || Peek() == L'|'; }
+
+        void SkipOperator()
+        {
+            const wchar_t c = Peek();
+            ++m_i;
+            if (Peek() == c)
+                ++m_i;
+        }
+
+        // Reads a word, lower case, respecting quotes and escapes
+        // Returns false on a line continuation or an unclosed quote
+        bool ReadWord(std::wstring& word, const wchar_t* delims)
+        {
+            SkipSpace();
+            word.clear();
+            bool quote = false;
+            while (!AtEnd())
+            {
+                const wchar_t c = Peek();
+                if (c == L'"')
+                    quote = !quote;
+                else if (!quote && c == L'^')
+                {
+                    ++m_i;
+                    if (AtEnd())
+                        return false;
+                }
+                else if (!quote && wcschr(delims, c) != nullptr)
+                    break;
+                word += (wchar_t) towlower(Peek());
+                ++m_i;
+            }
+            return !quote;
+        }
+
+        bool ReadIfWord(std::wstring& word)
+        {
+            return ReadWord(word, L" \t(&|<>") && !word.empty();
+        }
+
+        bool ScanIfCondition()
+        {
+            std::wstring t;
+            if (!ReadIfWord(t))
+                return false;
+            if (t == L"/i" && !ReadIfWord(t))
+                return false;
+            if (t == L"not" && !ReadIfWord(t))
+                return false;
+
+            if (t == L"exist" || t == L"defined" || t == L"errorlevel" || t == L"cmdextversion")
+                return ReadIfWord(t);
+
+            const size_t eq = t.find(L"==");
+            if (eq != std::wstring::npos)
+                return eq + 2 < t.size() || ReadIfWord(t);    // a==b or a== b
+
+            std::wstring op;
+            if (!ReadIfWord(op))
+                return false;
+            if (op == L"==" || op == L"equ" || op == L"neq" || op == L"lss" || op == L"leq" || op == L"gtr" || op == L"geq")
+                return ReadIfWord(t);
+            return op.compare(0, 2, L"==") == 0;    // a ==b
+        }
+
+        bool ScanForHeader()
+        {
+            std::wstring t;
+            do
+            {
+                if (!ReadWord(t, L" \t(&|<>") || t.empty())
+                    return false;
+            } while (t != L"in");
+
+            SkipSpace();
+            if (Peek() != L'(')
+                return false;
+            ++m_i;
+
+            // The set
+            bool quote = false;
+            while (!AtEnd() && (quote || Peek() != L')'))
+            {
+                if (Peek() == L'"')
+                    quote = !quote;
+                else if (!quote && Peek() == L'^')
+                    ++m_i;
+                ++m_i;
+            }
+            if (AtEnd())
+                return false;
+            ++m_i;
+
+            if (!ReadWord(t, L" \t(&|<>") || t != L"do")
+                return false;
+            return true;
+        }
+
+        const std::vector<CmdChar>& m_s;
+        size_t m_i = 0;
+    };
+
+    // Wrap the command as (pre)&(cmd)&(post) so the pre and post commands run regardless of the command
+    // Returns false if it can't be safely wrapped
+    bool WrapCommand(std::wstring_view line, const std::wstring& pre, const std::wstring& post, std::wstring& result)
+    {
+        std::vector<CmdChar> expanded;
+        if (!ExpandVars(line, expanded))
+            return false;
+
+        std::vector<size_t> escape;
+        if (!CmdScanner(expanded).Scan(escape))
+            return false;
+
+        std::wstring cmd(line);
+        for (auto it = escape.rbegin(); it != escape.rend(); ++it)
+            cmd.insert(*it, 1, L'^');
+
+        result.clear();
+        if (!pre.empty())
+            result += L"(" + QuoteIfFile(pre) + L")&";
+        result += L"(" + cmd + L")";
+        if (!post.empty())
+            result += L"&(" + QuoteIfFile(post) + L")";
+        return true;
+    }
+}
 
 WCHAR* FindMaskedChar(WCHAR* s, DWORD nSize, ULONG uMask)
 {
@@ -246,44 +619,23 @@ extern "C" {
             // nNumberOfCharsToRead == 1023 when used for "set /p"
             if (complete && nNumberOfCharsToRead != 1023 && *lpNumberOfCharsRead > 2 && !ismore)
             {
-                wchar_t pre[100] = L"";
-                GetEnvironmentVariableW(L"RADLINE_PRE", pre);
-                wchar_t post[100] = L"";
-                GetEnvironmentVariableW(L"RADLINE_POST", post);
-                if ((pre[0] != TEXT('\0') || post[0] != TEXT('\0')) && *reinterpret_cast<TCHAR*>(lpBuffer) != L' ' && *reinterpret_cast<TCHAR*>(lpBuffer) != L'(')
+                const std::wstring pre = GetEnv(L"RADLINE_PRE");
+                const std::wstring post = GetEnv(L"RADLINE_POST");
+                WCHAR* const pStr = reinterpret_cast<WCHAR*>(lpBuffer);
+                const std::wstring_view line(pStr, *lpNumberOfCharsRead);
+                const std::wstring_view eol(L"\r\n");
+                std::wstring wrapped;
+                if ((!pre.empty() || !post.empty()) && pStr[0] != L' ' && pStr[0] != L'('
+                    && line.size() > eol.size() && line.compare(line.size() - eol.size(), eol.size(), eol) == 0
+                    && WrapCommand(line.substr(0, line.size() - eol.size()), pre, post, wrapped))
                 {
-                    bufstring cmd(reinterpret_cast<TCHAR*>(lpBuffer), nNumberOfCharsToRead, *lpNumberOfCharsRead);
-
-#if 0
-                    for (const wchar_t* w = cmd.begin(); w != cmd.end(); ++w)
+                    wrapped += eol;
+                    if (wrapped.size() < nNumberOfCharsToRead)
                     {
-                        if (*w == L')' && w[-1] != L'^')
-                        {
-                            cmd.insert(w, L'^');
-                            w++;
-                        }
+                        wmemcpy_s(pStr, nNumberOfCharsToRead, wrapped.data(), wrapped.size());
+                        pStr[wrapped.size()] = L'\0';
+                        *lpNumberOfCharsRead = static_cast<DWORD>(wrapped.size());
                     }
-#endif
-
-                    if (pre[0] != TEXT('\0'))
-                    {
-                        const wchar_t* w = cmd.begin();
-                        cmd.insert(w, L")&(");
-                        cmd.insert(w, pre);
-                        cmd.insert(w, L"(");
-                    }
-                    else
-                        cmd.insert(cmd.begin(), L"(");
-                    if (post[0] != TEXT('\0'))
-                    {
-                        const wchar_t* w = cmd.end() - 2;
-                        cmd.insert(w, L")");
-                        cmd.insert(w, post);
-                        cmd.insert(w, L")&(");
-                    }
-                    else
-                        cmd.insert(cmd.end() - 2, L")");
-                    *lpNumberOfCharsRead = static_cast<DWORD>(cmd.length());
                 }
             }
 

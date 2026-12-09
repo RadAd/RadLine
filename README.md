@@ -58,10 +58,19 @@ Post command execution
 
 The contents of the environment variable `RADLINE_POST` are appended to the current command.
 
-For example:
+The whole line, including the post command, is expanded before the command runs,
+so `%ERRORLEVEL%` in `RADLINE_POST` itself would be the error level of the previous command.
+Use a batch file instead, as its contents are expanded when it runs.
+
+For example, `RadLinePost.bat`:
 ```
-set RADLINE_POST=echo Error: ^%ERRORLEVEL^%
+@if %ERRORLEVEL% neq 0 echo Error: %ERRORLEVEL%
+@exit /b %ERRORLEVEL%
 ```
+```
+set RADLINE_POST=%USERPROFILE%\RadLinePost.bat
+```
+The `exit /b %ERRORLEVEL%` keeps the error level of the command.
 
 Dynamic environment variables
 -----------------------------

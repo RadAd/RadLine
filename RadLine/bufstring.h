@@ -73,7 +73,8 @@ public:
         assert(b <= end());
         const size_t l = wcslen(s);
         wchar_t* lb = begin() + (b - begin());
-        wmemmove(lb + l, lb, end() - lb + l);
+        assert((m_len + l) < m_size);
+        wmemmove(lb + l, lb, end() - lb + 1);
         wmemmove(lb, s, l);
         m_len += l;
         assert(m_buf[m_len] == L'\0');
