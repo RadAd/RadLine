@@ -24,20 +24,31 @@ DWORD WINAPI PipeThread(LPVOID lpvParam)
         NMPWAIT_USE_DEFAULT_WAIT,
         nullptr);
 
-    if (!hPipe)
+    if (hPipe == INVALID_HANDLE_VALUE)
     {
         DebugOut(TEXT("RadLine PipeThread Error CreateNamedPipe %d\n"), GetLastError());
         return 0;
     }
 
+    const int MaxFailures = 10;
+    int failures = 0;
     while (true)
     {
         BOOL fConnected = ConnectNamedPipe(hPipe, NULL) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
         if (!fConnected)
         {
             DebugOut(TEXT("RadLine PipeThread Error ConnectNamedPipe %d\n"), GetLastError());
+            // eg ERROR_NO_DATA when the client has already gone, disconnect to reset the pipe
+            DisconnectNamedPipe(hPipe);
+            if (++failures >= MaxFailures)
+            {
+                DebugOut(TEXT("RadLine PipeThread Too many failures, stopping\n"));
+                break;
+            }
+            Sleep(100 * failures);
             continue;
         }
+        failures = 0;
 
         TCHAR buffer[1024];
         DWORD cbBytesRead = 0;
