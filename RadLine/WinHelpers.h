@@ -64,10 +64,16 @@ inline DWORD ExpandEnvironmentStringsW(LPCWSTR lpSrc, WCHAR(&rBuffer)[size])
     return len;
 }
 
-inline DWORD ExpandEnvironmentStrings(_In_ LPWSTR lpSrc, _In_ DWORD nSize)
+// Expand in place
+// Returns the length (not including the terminating null), or 0 if it doesn't fit or fails, in which case lpSrc is unchanged
+inline DWORD ExpandEnvironmentStrings(_Inout_ LPWSTR lpSrc, _In_ DWORD nSize)
 {
-    std::wstring buffer(lpSrc);
-    return ExpandEnvironmentStrings(buffer.c_str(), lpSrc, nSize);
+    std::vector<WCHAR> buffer(nSize);
+    const DWORD ret = ExpandEnvironmentStringsW(lpSrc, buffer.data(), nSize);
+    if (ret == 0 || ret > nSize)
+        return 0;
+    wmemcpy_s(lpSrc, nSize, buffer.data(), ret);
+    return ret - 1;
 }
 
 inline CONSOLE_SCREEN_BUFFER_INFO GetConsoleScreenBufferInfo(const HANDLE hStdOutput)

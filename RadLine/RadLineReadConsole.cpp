@@ -549,7 +549,9 @@ extern "C" {
                     SetEnvironmentVariableW(L"CD", CurrentDirectory);
 
                     pStr[*lpNumberOfCharsRead] = L'\0';
-                    LocalInputControl.nInitialChars = ExpandEnvironmentStrings(pStr, nNumberOfCharsToRead) - 1;
+                    const DWORD len = ExpandEnvironmentStrings(pStr, nNumberOfCharsToRead);
+                    // If it doesn't fit leave the line unchanged
+                    LocalInputControl.nInitialChars = len != 0 ? len : *lpNumberOfCharsRead;
 
                     SetEnvironmentVariableW(L"CD", nullptr);
 
