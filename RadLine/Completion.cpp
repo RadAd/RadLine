@@ -129,32 +129,43 @@ namespace {
         //lua_register(L.get(), "FindAlias", l_FindAlias);
         //lua_register(L.get(), "FindRegKey", l_FindRegKey);
 
-        if (!LuaRequire(L.get(), "UserRadLine", msg))
-            return {};
-
-        assert(lua_gettop(L.get()) == 0);
         std::vector<std::wstring> all;
+        try
+        {
+            if (!LuaRequire(L.get(), "UserRadLine", msg))
+                return {};
 
-        //int fi = 0;
-        //int di = 0;
-        if (lua_getglobal(L.get(), "FindPotential") != LUA_TFUNCTION)
-        {
-            msg = L"FindPotential is not a function";
-            lua_pop(L.get(), 1);
+            assert(lua_gettop(L.get()) == 0);
+
+            //int fi = 0;
+            //int di = 0;
+            if (lua_getglobal(L.get(), "FindPotential") != LUA_TFUNCTION)
+            {
+                msg = L"FindPotential is not a function";
+                lua_pop(L.get(), 1);
+            }
+            else if (//fi = lua_absindex(L.get(), 0),
+                    LuaPush(L.get(), line, params),
+                    lua_pushinteger(L.get(), std::distance(params.begin(), p) + 1),
+                    lua_pushinteger(L.get(), len),
+                    //di = lua_absindex(L.get(), 0),
+                    lua_pcall(L.get(), 3, 2, 0) != LUA_OK)
+            {
+                msg = LuaPopString(L.get());
+            }
+            else
+            {
+                *i = (size_t) (lua_isnil(L.get(), -1) ? (lua_pop(L.get(), 1), 0) : LuaPopInteger(L.get()) - 1);
+                all = LuaPopVectorOfStrings(L.get());
+            }
         }
-        else if (//fi = lua_absindex(L.get(), 0),
-                LuaPush(L.get(), line, params),
-                lua_pushinteger(L.get(), std::distance(params.begin(), p) + 1),
-                lua_pushinteger(L.get(), len),
-                //di = lua_absindex(L.get(), 0),
-                lua_pcall(L.get(), 3, 2, 0) != LUA_OK)
+        catch (const std::exception& e)
         {
-            msg = LuaPopString(L.get());
-        }
-        else
-        {
-            *i = (size_t) (lua_isnil(L.get(), -1) ? (lua_pop(L.get(), 1), 0) : LuaPopInteger(L.get()) - 1);
-            all = LuaPopVectorOfStrings(L.get());
+            // Don't let the exception escape into cmd.exe, eg FindPotential returned the wrong types
+            msg = L"Error in FindPotential: " + From_utf8(e.what());
+            all.clear();
+            *i = 0;
+            lua_settop(L.get(), 0);
         }
         assert(lua_gettop(L.get()) == 0);
 

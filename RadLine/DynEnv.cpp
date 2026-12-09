@@ -110,7 +110,15 @@ extern "C" {
         {
             L.reset(InitLua());
             lua_register(L.get(), "OrigGetEnvironmentVariable", l_OrigGetEnvironmentVariable);
-            LuaRequire(L.get(), "UserRadEnv", msg);
+            try
+            {
+                LuaRequire(L.get(), "UserRadEnv", msg);
+            }
+            catch (const std::exception& e)
+            {
+                msg = From_utf8(e.what());
+                lua_settop(L.get(), 0);
+            }
         }
         assert(!L || lua_gettop(L.get()) == 0);
         if (!msg.empty())
@@ -229,24 +237,35 @@ extern "C" {
                 result.swap(cachedResult);
                 haveResult = true;
             }
-            else if (lua_getglobal(L.get(), "GetEnvironmentVariable") != LUA_TFUNCTION)
+            else try
             {
-                msg = L"GetEnvironmentVariable is not a function";
-                lua_pop(L.get(), 1);
+                if (lua_getglobal(L.get(), "GetEnvironmentVariable") != LUA_TFUNCTION)
+                {
+                    msg = L"GetEnvironmentVariable is not a function";
+                    lua_pop(L.get(), 1);
 
-                ret = pOrigGetEnvironmentVariableW(lpName, lpBuffer, nSize);
+                    ret = pOrigGetEnvironmentVariableW(lpName, lpBuffer, nSize);
+                }
+                else if (
+                    LuaPush(L.get(), lpName);
+                    lua_pcall(L.get(), 1, 1, 0) != LUA_OK)
+                {
+                    EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error calling GetEnvironmentVariable: %s\n"), LuaPopString(L.get()).c_str());
+                    ret = pOrigGetEnvironmentVariableW(lpName, lpBuffer, nSize);
+                }
+                else
+                {
+                    result = LuaPopString(L.get());
+                    haveResult = true;
+                }
             }
-            else if (
-                LuaPush(L.get(), lpName);
-                lua_pcall(L.get(), 1, 1, 0) != LUA_OK)
+            catch (const std::exception& e)
             {
-                EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error calling GetEnvironmentVariable: %s\n"), LuaPopString(L.get()).c_str());
+                // Don't let the exception escape into cmd.exe, eg GetEnvironmentVariable returned nil or a non-string error
+                lua_settop(L.get(), 0);
+                EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error calling GetEnvironmentVariable: %s\n"), From_utf8(e.what()).c_str());
+                haveResult = false;
                 ret = pOrigGetEnvironmentVariableW(lpName, lpBuffer, nSize);
-            }
-            else
-            {
-                result = LuaPopString(L.get());
-                haveResult = true;
             }
 
             if (haveResult)
