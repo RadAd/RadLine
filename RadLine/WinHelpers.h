@@ -131,12 +131,23 @@ inline void EasyWriteString(const HANDLE hStdOutput, LPCWCHAR s)
 
 inline void EasyWriteFormat(const HANDLE hStdOutput, LPCWCHAR format, ...)
 {
-    WCHAR buffer[1024];
     va_list args;
     va_start(args, format);
-    int len = _vsnwprintf_s(buffer, ARRAYSIZE(buffer), format, args);
-    DWORD written = 0;
-    WriteConsoleW(hStdOutput, buffer, len, &written, nullptr);
+    va_list args_copy;
+    va_copy(args_copy, args);
+    // Size the buffer to the formatted length, a fixed buffer would call the invalid parameter handler on long messages
+    const int required = _vscwprintf(format, args_copy);
+    va_end(args_copy);
+    if (required > 0)
+    {
+        std::vector<WCHAR> buffer(required + 1);
+        const int len = _vsnwprintf_s(buffer.data(), buffer.size(), _TRUNCATE, format, args);
+        if (len > 0)
+        {
+            DWORD written = 0;
+            WriteConsoleW(hStdOutput, buffer.data(), len, &written, nullptr);
+        }
+    }
     va_end(args);
 }
 
