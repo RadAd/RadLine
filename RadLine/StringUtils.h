@@ -7,16 +7,22 @@
 
 inline std::wstring From_utf8(std::string_view str)
 {
-    wchar_t res[1024];
-    int len = MultiByteToWideChar(CP_UTF8, 0, str.data(), (int)str.length(), res, ARRAYSIZE(res));
-    return std::wstring(res, len);
+    if (str.empty())
+        return std::wstring();
+    const int len = MultiByteToWideChar(CP_UTF8, 0, str.data(), (int)str.length(), nullptr, 0);
+    std::wstring res(len, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, str.data(), (int)str.length(), res.data(), len);
+    return res;
 }
 
 inline std::string To_utf8(std::wstring_view wstr)
 {
-    char res[1024];
-    int len = WideCharToMultiByte(CP_UTF8, 0, wstr.data(), (int)wstr.length(), res, ARRAYSIZE(res), nullptr, nullptr);
-    return std::string(res, len);
+    if (wstr.empty())
+        return std::string();
+    const int len = WideCharToMultiByte(CP_UTF8, 0, wstr.data(), (int)wstr.length(), nullptr, 0, nullptr, nullptr);
+    std::string res(len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wstr.data(), (int)wstr.length(), res.data(), len, nullptr, nullptr);
+    return res;
 }
 
 inline std::vector<std::wstring_view> Split(std::wstring_view s, wchar_t sep)

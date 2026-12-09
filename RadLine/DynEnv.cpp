@@ -25,8 +25,16 @@ namespace
     int l_OrigGetEnvironmentVariable(lua_State* lua)
     {
         std::wstring name = From_utf8(luaL_checklstring(lua, -1, nullptr));
-        std::vector<TCHAR> buffer(8192);
-        const DWORD ret = pOrigGetEnvironmentVariableW(name.c_str(), buffer.data(), (DWORD) buffer.size());
+        std::vector<WCHAR> buffer(1024);
+        DWORD ret = pOrigGetEnvironmentVariableW(name.c_str(), buffer.data(), (DWORD) buffer.size());
+        if (ret >= buffer.size())
+        {
+            // Buffer too small, ret is the required size including the terminating null
+            buffer.resize(ret);
+            ret = pOrigGetEnvironmentVariableW(name.c_str(), buffer.data(), (DWORD) buffer.size());
+            if (ret >= buffer.size())
+                ret = 0;
+        }
         LuaPush(lua, std::wstring_view(buffer.data(), ret));
         return 1;  /* number of results */
     }
@@ -222,8 +230,16 @@ extern "C" {
             else
             {
                 const std::wstring result = LuaPopString(L.get());
-                wcsncpy_s(lpBuffer, nSize, result.c_str(), _TRUNCATE);
-                ret = std::min((DWORD) result.size(), nSize - 1);
+                if (result.size() < nSize)
+                {
+                    wmemcpy_s(lpBuffer, nSize, result.c_str(), result.size() + 1);
+                    ret = (DWORD) result.size();
+                    if (ret == 0)
+                        SetLastError(ERROR_ENVVAR_NOT_FOUND);
+                }
+                else
+                    // Buffer too small, return the required size including the terminating null (same as GetEnvironmentVariableW)
+                    ret = (DWORD) result.size() + 1;
             }
 
 #if 0
