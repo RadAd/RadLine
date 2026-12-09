@@ -267,20 +267,19 @@ SHORT DisplayPotentials(const HANDLE hConsoleOutput, const std::vector<std::wstr
 
 SHORT DisplayMessage(const HANDLE hConsoleOutput, const std::wstring& msg, const COORD size, SHORT below, Extra* extra)
 {
-    SHORT req_lines = 1;
+    // Each '\n' separated line takes one screen line, plus one for each time it wraps
+    size_t total_lines = 0;
     size_t l = 0;
-    size_t i = msg.find(L'\n');
-    while (i != std::wstring::npos)
+    while (true)
     {
-        size_t len = i - l;
-        req_lines += (SHORT) (len / size.X);
-        l = i;
-        i = msg.find(L'\n', i + 1);
+        const size_t i = msg.find(L'\n', l);
+        const size_t len = (i != std::wstring::npos ? i : msg.length()) - l;
+        total_lines += len / size.X + 1;
+        if (i == std::wstring::npos)
+            break;
+        l = i + 1;
     }
-    {
-        size_t len = msg.length() - l;
-        req_lines += (SHORT)(len / size.X);
-    }
+    const SHORT req_lines = (SHORT) std::min<size_t>(total_lines, SHRT_MAX);
 
     SHORT scroll = 0;
     COORD pos = GetConsoleCursorPosition(hConsoleOutput);
