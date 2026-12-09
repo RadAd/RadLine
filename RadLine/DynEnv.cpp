@@ -79,6 +79,38 @@ namespace
         return dwReadTotal;
     }
 
+    // Copy a value to the caller's buffer the same as GetEnvironmentVariableW:
+    // returns the length if it fits, otherwise the required size including the terminating null and leaves the buffer unchanged
+    DWORD CopyValue(std::wstring_view value, _Out_writes_to_(nSize, return +1) LPWSTR lpBuffer, _In_ DWORD nSize)
+    {
+        if (value.size() < nSize)
+        {
+            wmemcpy_s(lpBuffer, nSize, value.data(), value.size());
+            lpBuffer[value.size()] = L'\0';
+            return (DWORD) value.size();
+        }
+        return (DWORD) value.size() + 1;
+    }
+
+    std::wstring GetModuleDirectory(HMODULE hModule)
+    {
+        std::wstring path(MAX_PATH, L'\0');
+        while (true)
+        {
+            const DWORD len = GetModuleFileNameW(hModule, path.data(), (DWORD) path.size());
+            if (len == 0)
+                return {};
+            if (len < path.size())
+            {
+                path.resize(len);
+                break;
+            }
+            path.resize(path.size() * 2);   // Truncated
+        }
+        const size_t sep = path.find_last_of(L"\\/");
+        return sep != std::wstring::npos ? path.substr(0, sep) : std::wstring();
+    }
+
 #if 0
     DWORD GetUserCurrentDirectory(_Out_writes_to_(nSize, return +1) LPWSTR lpBuffer, _In_ DWORD nSize)
     {
@@ -197,17 +229,9 @@ extern "C" {
         }
 #endif
         else if (_wcsicmp(lpName, L"RADLINE_LOADED") == 0)
-        {
-            wcscpy_s(lpBuffer, nSize, L"1");
-            ret = static_cast<DWORD>(wcslen(lpBuffer));
-        }
+            ret = CopyValue(L"1", lpBuffer, nSize);
         else if (_wcsicmp(lpName, L"RADLINE_DIR") == 0)
-        {
-            GetModuleFileNameW(g_hModule, lpBuffer, nSize);
-            wchar_t* const pFileName = PathFindFileNameW(lpBuffer) - 1;
-            *pFileName = L'\0';
-            ret = static_cast<DWORD>(pFileName - lpBuffer);
-        }
+            ret = CopyValue(GetModuleDirectory(g_hModule), lpBuffer, nSize);
 #if 0
         else if (_wcsicmp(lpName, L"__PID__") == 0)
         {
@@ -270,17 +294,12 @@ extern "C" {
 
             if (haveResult)
             {
-                if (result.size() < nSize)
+                ret = CopyValue(result, lpBuffer, nSize);
+                if (ret == 0)
+                    SetLastError(ERROR_ENVVAR_NOT_FOUND);
+                else if (ret > result.size())
                 {
-                    wmemcpy_s(lpBuffer, nSize, result.c_str(), result.size() + 1);
-                    ret = (DWORD) result.size();
-                    if (ret == 0)
-                        SetLastError(ERROR_ENVVAR_NOT_FOUND);
-                }
-                else
-                {
-                    // Buffer too small, return the required size including the terminating null (same as GetEnvironmentVariableW)
-                    ret = (DWORD) result.size() + 1;
+                    // Buffer too small, the caller will retry with a bigger buffer
                     cacheName = lpName;
                     cacheResult.swap(result);
                 }
@@ -324,11 +343,9 @@ extern "C" {
 #endif
                 if (ret == 0)
             {
+                // %name?default%
                 if (const wchar_t* p = wcschr(lpName, L'?'))
-                {
-                    ret = static_cast<DWORD>(wcslen(p + 1));
-                    wmemcpy_s(lpBuffer, nSize, p + 1, ret + 1);
-                }
+                    ret = CopyValue(p + 1, lpBuffer, nSize);
             }
         }
         return ret;
