@@ -202,11 +202,14 @@ namespace {
 
 SHORT DisplayPotentials(const HANDLE hConsoleOutput, const std::vector<std::wstring>& list, const COORD size, SHORT below, Extra* extra)
 {
-    SHORT l = 0;
+    size_t l = 0;
     for (const std::wstring& p : list)
-        l = std::max(l, (SHORT) (p.length() + 1));
-    const SHORT c = size.X / l;
-    const SHORT req_lines = (SHORT) (list.size() + c - 1) / c;
+        l = std::max(l, p.length() + 1);
+    // At least one column, an entry wider than the console wraps onto more than one line
+    const size_t c = std::max<size_t>(1, size.X / l);
+    const SHORT row_lines = (SHORT) std::min<size_t>((l + size.X - 1) / size.X, SHRT_MAX);
+    const size_t total_lines = (list.size() + c - 1) / c * row_lines;
+    const SHORT req_lines = (SHORT) std::min<size_t>(total_lines, SHRT_MAX);
 
     SHORT scroll = 0;
     COORD pos = GetConsoleCursorPosition(hConsoleOutput);
@@ -233,14 +236,14 @@ SHORT DisplayPotentials(const HANDLE hConsoleOutput, const std::vector<std::wstr
         COORD newpos = { 0, extra->line };
         SetConsoleCursorPosition(hConsoleOutput, newpos);
 
-        SHORT cc = 0;
+        size_t cc = 0;
         for (const std::wstring& p : list)
         {
             ++cc;
             EasyWriteFormat(hConsoleOutput, L"%-*s", (int) l, p.c_str());
             if (cc == c)
             {
-                ++newpos.Y;
+                newpos.Y += row_lines;
                 SetConsoleCursorPosition(hConsoleOutput, newpos);
                 cc = 0;
             }
