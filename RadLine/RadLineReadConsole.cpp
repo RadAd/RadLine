@@ -153,7 +153,7 @@ extern "C" {
 
                 // Looks like a bug but the tab character overwrites instead of inserts, but the length is still increased by one
                 const CONSOLE_SCREEN_BUFFER_INFO csbi = GetConsoleScreenBufferInfo(hStdOutput);
-                const COORD startpos = Add(csbi.dwCursorPosition, -(SHORT) CursorOffset, csbi.dwSize.X);
+                COORD startpos = Add(csbi.dwCursorPosition, -(SHORT) CursorOffset, csbi.dwSize.X);
                 DWORD read = 0;
                 ReadConsoleOutputCharacter(hStdOutput, pChar, 1, csbi.dwCursorPosition, &read);
                 --*lpNumberOfCharsRead;
@@ -188,6 +188,10 @@ extern "C" {
                     *pChar = cChar;
                     break;
                 }
+
+                // Complete (DisplayMessage/MakeRoom or wrapping past the bottom) and WriteConsole can scroll the buffer,
+                // the cursor is left at CursorOffset so recalculate startpos from it
+                startpos = Add(GetConsoleCursorPosition(hStdOutput), -(SHORT) CursorOffset, csbi.dwSize.X);
 
                 // Leave cursor at end of line, pOrigReadConsoleW has no way of starting with the cursor in the middle
                 if (LocalInputControl.nInitialChars != CursorOffset)
