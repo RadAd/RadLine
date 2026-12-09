@@ -68,7 +68,12 @@ namespace
 
                     std::wstring value;
                     if (!name.empty())
-                        value = GetEnv(name.c_str(), true);    // Use the original so the Lua dynamic variables are not evaluated twice
+                        value = GetEnv(name.c_str(), true);
+                    if (value.empty() && name.size() >= 2 && name.front() == L'[' && name.back() == L']')
+                        return false;   // %[cmd]% runs a command, don't run it twice
+                    // RadLine dynamic variables (RADLINE_DIR, Lua variables) - cmd will expand these through the hook
+                    if (value.empty() && !name.empty())
+                        value = GetEnv(name.c_str());
                     // cmd dynamic variables, only used if there isn't a real environment variable
                     if (value.empty() && _wcsicmp(name.c_str(), L"CD") == 0)
                     {
