@@ -20,6 +20,7 @@
     <LocalDebuggerWorkingDirectory>$(SolutionDir)</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
     <LocalDebuggerEnvironment>PATH=$(SolutionDir)Lua\Bin$(Platform);%PATH%</LocalDebuggerEnvironment>
+    <LocalDebuggerCommandArgumentsHistory>/D /K C:\Users\Adamg\source\repos\RadAd\RadLine\Bin\x64Debug\\RLoadDll.exe - C:\Users\Adamg\source\repos\RadAd\RadLine\Bin\x64Debug\RadLine.dll|</LocalDebuggerCommandArgumentsHistory>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LocalDebuggerCommand>cmd.exe</LocalDebuggerCommand>
@@ -27,5 +28,6 @@
     <LocalDebuggerWorkingDirectory>$(SolutionDir)</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
     <LocalDebuggerEnvironment>PATH=$(SolutionDir)Lua\Bin$(Platform);%PATH%</LocalDebuggerEnvironment>
+    <LocalDebuggerCommandArgumentsHistory>/D /K C:\Users\Adamg\source\repos\RadAd\RadLine\Bin\x64Release\\RLoadDll.exe - C:\Users\Adamg\source\repos\RadAd\RadLine\Bin\x64Release\RadLine.dll|</LocalDebuggerCommandArgumentsHistory>
   </PropertyGroup>
 </Project>
