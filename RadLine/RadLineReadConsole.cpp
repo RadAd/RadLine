@@ -412,6 +412,24 @@ extern "C" {
         )
     {
         DebugOut(TEXT("RadLine RadLineReadConsoleW 0x%08p 0x%p %d 0x%p 0x%p\n"), hConsoleInput, lpBuffer, nNumberOfCharsToRead, lpNumberOfCharsRead, pInputControl);
+
+        // Some console functions call ReadConsoleW internally (ie WriteConsoleInputW on Windows 10),
+        // which would recurse back into here, so pass any nested call straight through
+        thread_local bool s_inReadConsole = false;
+        if (s_inReadConsole)
+        {
+            DebugOut(TEXT("RadLine   RadLineReadConsoleW Reentrant\n"));
+            return pOrigReadConsoleW(hConsoleInput, lpBuffer, nNumberOfCharsToRead, lpNumberOfCharsRead, pInputControl);
+        }
+        struct ReentrancyGuard
+        {
+            bool& flag;
+            explicit ReentrancyGuard(bool& f) : flag(f) { flag = true; }
+            ~ReentrancyGuard() { flag = false; }
+            ReentrancyGuard(const ReentrancyGuard&) = delete;
+            ReentrancyGuard& operator=(const ReentrancyGuard&) = delete;
+        } guard(s_inReadConsole);
+
         if (lpNumberOfCharsRead != nullptr)
             DebugOut(TEXT("RadLine   NumberOfCharsRead %u\n"), *lpNumberOfCharsRead);
         if (pInputControl != nullptr)
@@ -586,17 +604,27 @@ extern "C" {
                     // Insert left key into input queue to return cursor to correct position
                     const HANDLE hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
+                    // Fill in a complete key record, conhost misbehaves with wRepeatCount == 0
                     INPUT_RECORD ir[2] = {};
-                    ir[0].EventType = { KEY_EVENT };
+                    for (INPUT_RECORD& r : ir)
+                    {
+                        r.EventType = KEY_EVENT;
+                        r.Event.KeyEvent.wRepeatCount = 1;
+                        r.Event.KeyEvent.wVirtualKeyCode = VK_LEFT;
+                        r.Event.KeyEvent.wVirtualScanCode = (WORD) MapVirtualKeyW(VK_LEFT, MAPVK_VK_TO_VSC);
+                        r.Event.KeyEvent.uChar.UnicodeChar = L'\0';
+                        r.Event.KeyEvent.dwControlKeyState = ENHANCED_KEY;
+                    }
                     ir[0].Event.KeyEvent.bKeyDown = TRUE;
-                    ir[0].Event.KeyEvent.wVirtualKeyCode = VK_LEFT;
-                    ir[1].EventType = { KEY_EVENT };
                     ir[1].Event.KeyEvent.bKeyDown = FALSE;
-                    ir[1].Event.KeyEvent.wVirtualKeyCode = VK_LEFT;
+
+                    std::vector<INPUT_RECORD> irs;
+                    for (size_t i = CursorOffset; i < LocalInputControl.nInitialChars; ++i)
+                        irs.insert(irs.end(), std::begin(ir), std::end(ir));
 
                     DWORD written = 0;
-                    for (size_t i = CursorOffset; i < LocalInputControl.nInitialChars; ++i)
-                        WriteConsoleInput(hStdInput, ir, 2, &written);
+                    if (!irs.empty())
+                        WriteConsoleInputW(hStdInput, irs.data(), (DWORD) irs.size(), &written);
                 }
             }
 
