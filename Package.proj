@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Packages RadLine into RadLine<Platform>.zip, one per platform:
+    msbuild Package.proj                                   x64 and Win32, Release
+    msbuild Package.proj -p:Platforms=x64 -p:Lua=<lua.exe>  x64 only, and run the tests first
+  or package.bat, which finds MSBuild.
+
+  For each platform it rebuilds the solution, so the output folder has nothing left over from
+  earlier builds. The output folder is the installed layout (RadLine.vcxproj copies the scripts,
+  Completions and Lua beside RadLine.dll), so the package is that folder without the build-only
+  files, staged in Bin\Package\<Platform><Configuration>\ - where an installer should take its
+  files from - and zipped.
+
+  Properties:
+    Configuration  Release (default) or Debug. Not Release adds it to the zip name.
+    Platforms      x64;Win32 (default), or one of them
+    Lua            a 64-bit lua.exe: runs tests\run.lua against the staged x64 files before zipping
+    BuildTarget    Rebuild (default), or Build to reuse the existing build
+-->
+<Project DefaultTargets="Package" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platforms Condition="'$(Platforms)' == ''">x64;Win32</Platforms>
+    <BuildTarget Condition="'$(BuildTarget)' == ''">Rebuild</BuildTarget>
+    <RootDir>$(MSBuildThisFileDirectory)</RootDir>
+  </PropertyGroup>
+
+  <Target Name="Package">
+    <ItemGroup>
+      <!-- "+" as well as ";": MSBuild's -p: splits at ";" (package.bat passes x64+Win32).
+           Unescape: a property function's result is escaped, so its ";" wouldn't split the items. -->
+      <_PackagePlatform Include="$([MSBuild]::Unescape($(Platforms.Replace('+', ';'))))" />
+    </ItemGroup>
+    <Error Condition="'%(_PackagePlatform.Identity)' != 'x64' and '%(_PackagePlatform.Identity)' != 'Win32'"
+           Text="Unknown platform '%(_PackagePlatform.Identity)': use x64 or Win32" />
+    <!-- One call per platform: different global properties, so each runs its own PackagePlatform -->
+    <MSBuild Projects="$(MSBuildThisFileFullPath)" Targets="PackagePlatform"
+             Properties="PackagePlatform=%(_PackagePlatform.Identity);Configuration=$(Configuration)" />
+  </Target>
+
+  <Target Name="PackagePlatform">
+    <PropertyGroup>
+      <SolutionPlatform>$(PackagePlatform)</SolutionPlatform>
+      <SolutionPlatform Condition="'$(PackagePlatform)' == 'Win32'">x86</SolutionPlatform>
+      <BinDir>$(RootDir)Bin\$(PackagePlatform)$(Configuration)\</BinDir>
+      <StageDir>$(RootDir)Bin\Package\$(PackagePlatform)$(Configuration)\</StageDir>
+      <ZipName>RadLine$(PackagePlatform)</ZipName>
+      <ZipName Condition="'$(Configuration)' != 'Release'">$(ZipName)$(Configuration)</ZipName>
+      <ZipFile>$(RootDir)$(ZipName).zip</ZipFile>
+    </PropertyGroup>
+
+    <MSBuild Projects="$(RootDir)RadLine.sln" Targets="$(BuildTarget)"
+             Properties="Configuration=$(Configuration);Platform=$(SolutionPlatform)" />
+
+    <!-- Globbed after the build: the files the build put beside RadLine.dll, without .pdb, .lib and .exp -->
+    <ItemGroup>
+      <_PackageFile Include="$(BinDir)*.dll;$(BinDir)*.exe;$(BinDir)*.lua;$(RootDir)README.md" />
+      <_PackageCompletion Include="$(BinDir)Completions\**\*.lua" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(BinDir)RadLine.dll') or !Exists('$(BinDir)RLoadDll.exe') or !Exists('$(BinDir)Lua54.dll') or !Exists('$(BinDir)lrwin32.dll') or !Exists('$(BinDir)UserRadLine.lua') or '@(_PackageCompletion)' == ''"
+           Text="$(BinDir) is missing files the package needs" />
+
+    <RemoveDir Directories="$(StageDir)" />
+    <Copy SourceFiles="@(_PackageFile)" DestinationFolder="$(StageDir)" />
+    <Copy SourceFiles="@(_PackageCompletion)" DestinationFolder="$(StageDir)Completions\%(RecursiveDir)" />
+
+    <!-- Tests: tests\run.lua finds the scripts in the folder above tests\, so run a copy of it in
+         the staging folder. A failure stops here, before the zip. -->
+    <PropertyGroup>
+      <RunTests>false</RunTests>
+      <RunTests Condition="'$(Lua)' != '' and '$(PackagePlatform)' == 'x64'">true</RunTests>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(Lua)' != '' and !$(RunTests)"
+             Text="Not testing $(PackagePlatform): the tests need a $(PackagePlatform) lua.exe" />
+    <ItemGroup Condition="$(RunTests)">
+      <_PackageTest Include="$(RootDir)tests\**\*" />
+    </ItemGroup>
+    <Copy Condition="$(RunTests)" SourceFiles="@(_PackageTest)" DestinationFolder="$(StageDir)tests\%(RecursiveDir)" />
+    <Exec Condition="$(RunTests)" Command="&quot;$(Lua)&quot; &quot;$(StageDir)tests\run.lua&quot;"
+          EnvironmentVariables="LUA_CPATH=$(StageDir)?.dll"
+          ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_TestOutput" />
+      <Output TaskParameter="ExitCode" PropertyName="_TestExitCode" />
+    </Exec>
+    <!-- Show the failures, skips and the summary, not every passing case -->
+    <Message Importance="high" Condition="$(RunTests) and !$([System.String]::Copy('%(_TestOutput.Identity)').StartsWith('ok '))"
+             Text="%(_TestOutput.Identity)" />
+    <RemoveDir Condition="$(RunTests)" Directories="$(StageDir)tests" />
+    <Error Condition="$(RunTests) and '$(_TestExitCode)' != '0'" Text="Tests failed for $(PackagePlatform)" />
+
+    <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ZipFile)" Overwrite="true" />
+    <Message Importance="high" Text="Created $(ZipFile)" />
+  </Target>
+</Project>

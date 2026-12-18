@@ -248,6 +248,12 @@
     </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
+    <!-- Lua beside RadLine.dll, so the output folder is the installed layout (Package.proj zips it) -->
+    <CopyFileToFolders Include="..\Lua\Bin$(Platform)\Lua54.dll;..\Lua\Bin$(Platform)\lrwin32.dll">
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+  </ItemGroup>
+  <ItemGroup>
     <CopyFileToFolders Include="..\Utils.lua">
       <DeploymentContent Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</DeploymentContent>
       <FileType>Document</FileType>
@@ -256,10 +262,9 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <PropertyGroup Label="Debugging">
     <LocalDebuggerCommand>cmd.exe</LocalDebuggerCommand>
-    <LocalDebuggerCommandArguments>/D /K $(TargetDir)\RLoadDll.exe - $(TargetPath)</LocalDebuggerCommandArguments>
+    <LocalDebuggerCommandArguments>/D /K $(TargetDir)\RLoadDll.exe /d - $(TargetPath)</LocalDebuggerCommandArguments>
     <LocalDebuggerWorkingDirectory>$(SolutionDir)</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
-    <LocalDebuggerEnvironment>PATH=$(SolutionDir)Lua\Bin$(Platform);%PATH%</LocalDebuggerEnvironment>
   </PropertyGroup>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
