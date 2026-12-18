@@ -1,0 +1,193 @@
+-- RadLine completion tests: lua tests\run.lua   (from any directory)
+--
+-- Loads the real RadLine scripts and lrwin32.dll and runs FindPotential, as a Tab press would,
+-- against this machine: PATH, files, registry, services, processes. A throwaway git repository
+-- is created in %TEMP% for the git tests. Cases for programs that aren't installed are skipped.
+--
+-- Each case: { params, p, has = {...}, hasnt = {...}, empty = true, once = {...}, i = n, needs = "exe" }
+--   has    every one of these is in the result      hasnt  none of these is
+--   once   each of these is in the result exactly once (no duplicates)
+--   empty  the result is empty                      i      the returned replace position
+
+local dir = (arg[0]:gsub("/", "\\"):match("^(.*)\\tests\\[^\\]*$")) or "."
+package.cpath = dir .. "\\?.dll;" .. package.cpath
+-- The same path RadLine.dll sets (SetLuaPath): a bare "?" entry before "?.lua"
+package.path = dir .. "\\?;" .. dir .. "\\?.lua"
+
+local win32 = require "lrwin32"
+require "Utils"         -- for win32dir
+-- Load UserRadLine the way RadLine.dll does (LuaGetModuleFileName): the first package.path
+-- entry that exists, where a folder counts as existing, then dofile. A folder named
+-- UserRadLine next to UserRadLine.lua is found first and fails to load.
+do
+    local file
+    for pattern in package.path:gmatch("[^;]+") do
+        local candidate = pattern:gsub("%?", "UserRadLine")
+        if win32dir(candidate)() then file = candidate; break end
+    end
+    local ok, err = pcall(dofile, file)
+    if not ok then
+        print("FAIL  loading UserRadLine as RadLine.dll does: " .. tostring(err))
+        os.exit(1)
+    end
+end
+
+-- Git fixture: branches main and feature/foo, tag v1, remote origin
+local repo = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-repo"
+local function sh(cmd) return os.execute(cmd .. " > NUL 2>&1") end
+sh('rmdir /s /q "' .. repo .. '"')
+local have_git = sh('git init -q -b main "' .. repo .. '"')
+if have_git then
+    local g = 'git -C "' .. repo .. '" '
+    sh(g .. "-c user.name=t -c user.email=t@t commit -q --allow-empty -m init")
+    sh(g .. "branch feature/foo")
+    sh(g .. "tag v1")
+    sh(g .. "remote add origin https://example.invalid/x.git")
+end
+local C = '"' .. repo .. '"'   -- for git -C
+
+local cases = {
+    -- loader and helpers
+    { name = "completion files load without errors", check = function() return #UserRadLineErrors == 0, UserRadLineErrors[1] end },
+    { name = "MatchPrefix ignores case and quotes", check = function()
+        local r = MatchPrefix({ '"Apache Conf"', "apple", "Banana" }, '"AP')
+        return #r == 2 and r[1] == '"Apache Conf"' and r[2] == "apple", "got " .. #r
+    end },
+    { name = "CachedCmdOutput reuses output until it expires", check = function()
+        local cmd = "echo %TIME%"                                    -- changes every 10 ms
+        local key = tostring(os.time()) .. tostring(os.clock())     -- a fresh cache entry
+        local a = CachedCmdOutput(cmd, 60, key)[1]
+        local b = CachedCmdOutput(cmd, 60, key)[1]
+        local c = CachedCmdOutput(cmd, 0, key)[1]                   -- expired: runs again
+        return a == b and a ~= c, "first " .. tostring(a) .. ", cached " .. tostring(b) .. ", expired " .. tostring(c)
+    end },
+
+    -- first word: programs, no duplicates
+    { {"notepad"}, 1, once = {"notepad.exe"} },
+    { {"notepad.e"}, 1, has = {"notepad.exe"} },
+    { {"dir", "&", "notepa"}, 3, has = {"notepad.exe"} },
+
+    -- files, folders, environment variables
+    { {"cd", "C:\\Win"}, 2, has = {"Windows\\"}, hasnt = {"win.ini"}, i = 4 },
+    { {"type", dir .. "\\RadLine.l"}, 2, has = {"RadLine.lua"} },
+    { {"echo", "%USERP"}, 2, has = {"%USERPROFILE%"} },
+    { {"echo", "%__TI"}, 2, once = {"%__TICK__%"} },
+    { {"echo", "%__"}, 2, has = {"%__PID__%", "%__USERCD__%", "%__CPI__%", "%__GITBRANCH__%", "%__CONSOLEWIDTH__%", "%__APPDIR__%"} },
+    { {"set", "PAT"}, 2, has = {"PATH", "PATHEXT"} },
+
+    -- command names: case, extension, quoted path, after & and |
+    { {"GIT.EXE", "sta"}, 2, has = {"status"}, needs = "git" },
+    { {'"C:\\Program Files\\Git\\cmd\\git.exe"', "sta"}, 2, has = {"status"}, needs = "git" },
+    { {"dir", "&", "git", "sta"}, 4, has = {"status"}, needs = "git" },
+
+    -- where, reg
+    { {"where", "/"}, 2, has = {"/r", "/q"} },
+    { {"where", "/r", "C:\\Win"}, 3, has = {"Windows\\"} },
+    { {"reg", "qu"}, 2, has = {"query"} },
+    { {"reg", "query", "HKCU\\Soft"}, 3, has = {"Software\\"}, i = 6 },
+    { {"reg", "query", "HKXX\\Soft"}, 3, empty = true },
+    { {"reg", "query", "HKCU\\Software", "/"}, 4, has = {"/v", "/s", "/reg:64"} },
+    { {"reg", "add", "HKCU\\x", "/t", "REG_D"}, 5, has = {"REG_DWORD"} },
+    { {"reg", "copy", "HKCU\\x", "HKCU\\Soft"}, 4, has = {"Software\\"} },
+    { {"reg", "export", "HKCU\\x", dir .. "\\RadLine.l"}, 4, has = {"RadLine.lua"} },
+    { {"reg", "flags", "HKLM\\x", "Q"}, 4, has = {"QUERY"} },
+
+    -- wrappers
+    { {"start", "/m"}, 2, has = {"/min", "/max"} },
+    { {"start", '"title"', "/wait", "notepa"}, 4, has = {"notepad.exe"} },
+    { {"start", "/d", "C:\\Win"}, 3, has = {"Windows\\"} },
+    { {"gsudo", "-n", "notepa"}, 3, has = {"notepad.exe"} },
+    { {"gsudo", "git", "-C", C, "checkout", "fea"}, 6, has = {"feature/foo"}, needs = "git" },
+
+    -- git (in the fixture repository, through git -C)
+    { {"git", "sw"}, 2, has = {"switch"}, needs = "git" },
+    { {"git", "-"}, 2, has = {"-C", "--no-pager"}, needs = "git" },
+    { {"git", "-C", C, "checkout", "fea"}, 5, has = {"feature/foo"}, i = 1, needs = "git" },
+    { {"git", "-C", C, "log", "v"}, 5, has = {"v1"}, needs = "git" },
+    { {"git", "-C", C, "push", ""}, 5, has = {"origin"}, needs = "git" },
+    { {"git", "-C", C, "push", "origin", "ma"}, 6, has = {"main"}, needs = "git" },
+    { {"git", "-C", C, "checkout", "--d"}, 5, has = {"--detach"}, hasnt = {"--no-detach"}, needs = "git" },
+    { {"git", "-C", C, "checkout", "--no-d"}, 5, has = {"--no-detach"}, needs = "git" },
+    { {"git", "-C", C, "stash", "p"}, 5, has = {"pop", "push"}, needs = "git" },
+    { {"git", "-C", C, "remote", "remove", "o"}, 6, has = {"origin"}, needs = "git" },
+    { {"git", "-C", C, "commit", "-m", "x"}, 6, empty = true, needs = "git" },
+    { {"git", "help", "reb"}, 3, has = {"rebase"}, needs = "git" },
+
+    -- winget
+    { {"winget", "up"}, 2, has = {"upgrade", "update"}, needs = "winget" },
+    { {"winget", "install", "--s"}, 3, has = {"--source", "--scope"}, needs = "winget" },
+    { {"winget", "install", "--scope", "m"}, 4, has = {"machine"}, needs = "winget" },
+    { {"winget", "install", "--id", ""}, 4, empty = true, needs = "winget" },
+    { {"winget", "hash", dir .. "\\RadLine.l"}, 3, has = {"RadLine.lua"}, needs = "winget" },
+
+    -- bat, less, rg
+    { {"bat", "--th"}, 2, has = {"--theme"}, hasnt = {"--theme <theme>"}, needs = "bat" },
+    { {"bat", "--pl"}, 2, has = {"--plain"}, hasnt = {"--plain..."}, needs = "bat" },
+    { {"bat", "-l", "Apa"}, 3, has = {'"Apache Conf"'}, needs = "bat" },
+    { {"bat", "--paging", "n"}, 3, has = {"never"}, needs = "bat" },
+    { {"less", "--buf"}, 2, has = {"--buffers="}, hasnt = {"--buffers=[N]"} },
+    { {"rg", "-t", "py"}, 3, has = {"py"}, needs = "rg" },
+    { {"rg", "--sor"}, 2, has = {"--sort="}, needs = "rg" },
+
+    -- taskkill, sc, net, wsl
+    { {"taskkill", "/IM", "svch"}, 3, once = {"svchost.exe"} },
+    { {"taskkill", "/f", "x"}, 3, empty = true },
+    { {"sc", "qu"}, 2, has = {"query", "queryex"} },
+    { {"sc", "stop", "Winm"}, 3, has = {"Winmgmt"} },
+    { {"sc", "start", "Winm"}, 3, hasnt = {"Winmgmt"} },
+    { {"sc", "config", "x", "start=", "d"}, 5, has = {"demand", "disabled"} },
+    { {"net", "stop", "Winm"}, 3, has = {"Winmgmt"} },
+    { {"wsl", "--shell-type", "l"}, 3, has = {"login"} },
+}
+
+local function installed(exe)
+    return #FindPathExeFiles(exe .. ".") > 0
+end
+
+local function contains(list, v)
+    local n = 0
+    for _, x in ipairs(list) do if x == v then n = n + 1 end end
+    return n
+end
+
+local pass, fail, skip = 0, 0, 0
+for _, c in ipairs(cases) do
+    local label, ok, why
+    if c.check then
+        label = c.name
+        ok, why = c.check()
+    elseif c.needs and (not installed(c.needs) or (c.needs == "git" and not have_git)) then
+        skip = skip + 1
+        print("SKIP  " .. table.concat(c[1], " ") .. "   (" .. c.needs .. " not installed)")
+        goto continue
+    else
+        label = table.concat(c[1], " ")
+        local t0 = os.clock()
+        local done, r, i = pcall(FindPotential, c[1], c[2])
+        label = string.format("%-45s %5.0f ms", label, (os.clock() - t0) * 1000)
+        ok = done
+        if not done then
+            why = "error: " .. tostring(r)
+        else
+            r = r or {}
+            for _, v in ipairs(c.has or {}) do
+                if contains(r, v) == 0 then ok = false; why = "missing " .. v end
+            end
+            for _, v in ipairs(c.once or {}) do
+                if contains(r, v) ~= 1 then ok = false; why = v .. " found " .. contains(r, v) .. " times" end
+            end
+            for _, v in ipairs(c.hasnt or {}) do
+                if contains(r, v) > 0 then ok = false; why = "unexpected " .. v end
+            end
+            if c.empty and #r > 0 then ok = false; why = "expected nothing, got " .. r[1] .. " (+" .. (#r - 1) .. ")" end
+            if c.i and (i or 1) ~= c.i then ok = false; why = "i = " .. tostring(i) .. ", expected " .. c.i end
+        end
+    end
+    if ok then pass = pass + 1 else fail = fail + 1 end
+    print((ok and "ok    " or "FAIL  ") .. label .. (ok and "" or ("   " .. tostring(why))))
+    ::continue::
+end
+
+sh('rmdir /s /q "' .. repo .. '"')
+print(string.format("\n%d passed, %d failed, %d skipped", pass, fail, skip))
+os.exit(fail == 0 and 0 or 1)

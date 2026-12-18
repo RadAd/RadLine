@@ -10,6 +10,33 @@ function want(name)
     end
 end
 
+-- Directory listing iterator over lrwin32 FindFirstFile/FindNextFile, skipping "." and "..".
+--   for name, data in win32dir("C:\\path\\*.lua") do ... end
+-- data is the WIN32_FIND_DATA table (dwFileAttributes, cFileName, ...). The same table is
+-- reused on every step: copy any fields you want to keep.
+-- Breaking out of the loop early leaves the find handle open until the Lua state closes.
+function win32dir(pattern)
+    local win32 = require "lrwin32"
+    local data = {}
+    local h = win32.FindFirstFile(pattern, data)
+    if h == win32.INVALID_HANDLE_VALUE then return function() end end
+    local first = true
+    return function()
+        while h do
+            if first then
+                first = false
+            elseif not win32.FindNextFile(h, data) then
+                win32.FindClose(h)
+                h = nil
+                return
+            end
+            if data.cFileName ~= "." and data.cFileName ~= ".." then
+                return data.cFileName, data
+            end
+        end
+    end
+end
+
 function string.split(s, sep)
     local fields = {}
 
@@ -68,7 +95,7 @@ function table.contains(table, element)
   return false
 end
 
-function table.concat(t, ...)
+function table.append(t, ...)
     for i,v in ipairs({...}) do
         for ii,vv in ipairs(v) do
             t[#t+1] = vv
@@ -78,7 +105,7 @@ function table.concat(t, ...)
 end
 
 -- TODO can I make beginswith a parameter?
-function table.concat_if(t, s, ...)
+function table.append_if(t, s, ...)
     for i,v in ipairs({...}) do
         for ii,vv in ipairs(v) do
             if vv:lower():beginswith(s) then

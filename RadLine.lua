@@ -1,38 +1,97 @@
+-- RadLine completion engine. RadLine.dll calls FindPotential(params, p) on every Tab press,
+-- in a new Lua state each time, after loading UserRadLine.lua (which requires this file).
+--
+-- A completer is function(params, p) -> list, i
+--   params  the words of the command line, p the one being completed
+--   list    the completions
+--   i       where in params[p] the completion replaces from (1 = the whole word, GetParam's i =
+--           the part after the last "\"). Always return it.
+--
+-- Sections: helpers, data sources (files, programs, environment, registry, command output),
+-- completers, building blocks for user completers, command tables, FindPotential.
+
 local win32 = require "lrwin32"
 require "Utils"
-
--- function FindRegKey(s)
 
 function DebugOutLn(s)
     win32.OutputDebugString(s .. "\n")
 end
 
+DebugOutLn("RadLine " .. _VERSION)
+
+-- Helpers ---------------------------------------------------------------------------------------
+
 function CaseInsensitiveLess(s1, s2)
     return s1:lower() < s2:lower()
 end
 
-DebugOutLn("RadLine ".._VERSION)
+-- The entries of list starting with s, ignoring case and quotes ("Apa" finds "Apache Conf" in quotes)
+function MatchPrefix(list, s)
+    local f, low = {}, (s or ""):gsub('"', ''):lower()
+    for _, c in ipairs(list or {}) do
+        if c:gsub('"', ''):lower():beginswith(low) then f[#f+1] = c end
+    end
+    return f
+end
 
+-- Remove case-insensitive duplicates, keeping the first (so the original order is kept)
+function Unique(t)
+    local seen, r = {}, {}
+    for _, v in ipairs(t) do
+        local k = v:lower()
+        if not seen[k] then
+            seen[k] = true
+            r[#r+1] = v
+        end
+    end
+    return r
+end
+
+-- Data sources ----------------------------------------------------------------------------------
+
+-- cmd.exe's own commands
 internal = {
     "assoc", "call", "cd", "chdir", "cls", "color", "copy", "date", "del", "dir", "echo", "endlocal", "erase", "exit", "for",
     "ftype", "goto", "if", "md", "mkdir", "mklink", "move", "path", "popd", "prompt", "pushd", "rem", "ren", "rd", "rmdir",
     "set", "setlocal", "shift", "start", "time", "title", "type", "ver", "verify", "vol"
 }
 
-function FileNameIsDir(s)
-    return s:sub(-1) == "\\";
-end
+-- Variables cmd.exe provides that aren't in the environment block.
+-- The dynamic variables defined in UserRadEnv.lua (%__TICK__% etc.) are added by OtherEnv().
+other_env = {
+    "%CD%", "%CMDCMDLINE%", "%CMDEXTVERSION%", "%DATE%", "%ERRORLEVEL%", "%RANDOM%", "%TIME%",
+    "%FIRMWARE_TYPE%", "%HighestNumaNodeNumber%",
+    "%__APPDIR__%", "%__CD__%", "%RADLINE_LOADED%", "%RADLINE_DIR%",
+    "%=ExitCode%", "%=ExitCodeAscii%", "%=C:%", "%=D:%", "%=E:%", "%=F:%"
+}
 
-function FileNameLess(s1, s2)
-    if FileNameIsDir(s1) and not FileNameIsDir(s2) then
-        return true;
-    elseif not FileNameIsDir(s1) and FileNameIsDir(s2) then
-        return false;
-    else
-        return CaseInsensitiveLess(s1, s2)
+-- other_env plus the names in UserRadEnv.lua's env table, so new entries there complete
+-- without being listed twice. UserRadEnv is only loaded when a %VAR is being completed.
+local function OtherEnv()
+    local r = {}
+    table.append(r, other_env)
+    if type(env) ~= "table" then pcall(require, "UserRadEnv") end
+    if type(env) == "table" then
+        local names = {}
+        for k in pairs(env) do names[#names+1] = "%" .. k .. "%" end
+        table.sort(names, CaseInsensitiveLess)      -- pairs() order is random
+        table.append(r, names)
     end
+    return r
 end
 
+local function FileNameIsDir(s)
+    return s:sub(-1) == "\\"
+end
+
+-- Folders first, then case-insensitive
+local function FileNameLess(s1, s2)
+    local d1, d2 = FileNameIsDir(s1), FileNameIsDir(s2)
+    if d1 ~= d2 then return d1 end
+    return CaseInsensitiveLess(s1, s2)
+end
+
+-- Files matching a wildcard pattern; folders end in "\". Expands %VAR% and, with RADLINE_TILDE=1, ~\
 FindFilesE = { All = 0, DirOnly = 1, FileOnly = 2 }
 function FindFiles(s, e)
     assert(table.contains(FindFilesE, e), "e=" .. tostring(e) .. " is not in FindFilesE")
@@ -47,204 +106,200 @@ function FindFiles(s, e)
     win32.SetEnvironmentVariable("CD", nil)
 
     local files = {}
-    local FindFileData = {}
-    local hFind = win32.FindFirstFile(s, FindFileData)
-    if hFind ~= win32.INVALID_HANDLE_VALUE then
-        repeat
-            if FindFileData.cFileName ~= "." and FindFileData.cFileName ~= ".." then
-            --if FindFileData.cFileName ~= "." and FindFileData.cFileName ~= ".." and (FindFileData.dwFileAttributes & win32.FILE_ATTRIBUTE.HIDDEN) == 0 then
-                local add = true;
-                if     e == FindFilesE.FileOnly and (FindFileData.dwFileAttributes & win32.FILE_ATTRIBUTE.DIRECTORY) ~= 0 then add = false;
-                elseif e == FindFilesE.DirOnly  and (FindFileData.dwFileAttributes & win32.FILE_ATTRIBUTE.DIRECTORY) == 0 then add = false;
-                end
-                if add then
-                    if (FindFileData.dwFileAttributes & win32.FILE_ATTRIBUTE.DIRECTORY) ~= 0 then
-                        FindFileData.cFileName = FindFileData.cFileName.."\\"
-                    end
-                    files[#files+1] = FindFileData.cFileName
-                end
-            end
-        until not win32.FindNextFile(hFind, FindFileData)
-        win32.FindClose(hFind);
+    for name, data in win32dir(s) do
+        local isdir = (data.dwFileAttributes & win32.FILE_ATTRIBUTE.DIRECTORY) ~= 0
+        if (e == FindFilesE.All) or (e == FindFilesE.DirOnly) == isdir then
+            files[#files+1] = isdir and (name .. "\\") or name
+        end
     end
 
     table.sort(files, FileNameLess)
-
-    return files;
+    return files
 end
 
-function FindExeFiles(s)
-    local pathext = win32.GetEnvironmentVariable("PATHEXT"):split(";")
-    local dot = s:match'^.*()%.' -- Find last of '.'
-    local slash = s:match'^.*()\\' or 0 -- Find last of '\'
-    local ext = (dot and dot > slash) and s:sub(dot):upper() or nil
+-- Set of executable extensions from PATHEXT, upper case with the dot: { [".EXE"] = true, ... }
+local function GetPathExtSet()
+    local set = {}
+    for _, e in ipairs((win32.GetEnvironmentVariable("PATHEXT") or ".COM;.EXE;.BAT;.CMD"):split(";")) do
+        set[e:upper()] = true
+    end
+    return set
+end
 
+-- Executables starting with s: one directory search, filtered by PATHEXT
+-- (rather than one search per PATHEXT extension)
+function FindExeFiles(s, pathext)
+    pathext = pathext or GetPathExtSet()
     local f = {}
-    if not ext then
-        for _,i in ipairs(pathext) do
-            table.concat(f, FindFiles(s.."*"..i, FindFilesE.FileOnly))
-        end
-    else
-        for _,i in ipairs(pathext) do
-            local dot = i:match'^.*()%.' -- Find last of '.'
-            local iext = (dot and dot > 1) and i:sub(dot) or nil
-            if i:upper():beginswith(ext) then
-                table.concat(f, FindFiles(s..i:sub(#ext + 1), FindFilesE.FileOnly))
-            end
-            if iext and iext:upper():beginswith(ext) then
-                table.concat(f, FindFiles(s..i:sub(dot + #ext), FindFilesE.FileOnly))
-            end
-            --table.concat(f, FindFiles(s.."*"..i, FindFilesE.FileOnly))
+    for _, name in ipairs(FindFiles(s .. "*", FindFilesE.FileOnly)) do
+        local ext = name:match("^.+(%.[^.]+)$")
+        if ext and pathext[ext:upper()] then
+            f[#f+1] = name
         end
     end
     return f
 end
 
+-- Executables starting with s in every PATH folder
 function FindPathExeFiles(s)
-    local path = win32.GetEnvironmentVariable("PATH"):split(";")
+    local pathext = GetPathExtSet()
     local f = {}
-    for _,i in ipairs(path) do
-        table.concat(f, FindExeFiles(i.."\\"..s))
+    for _, dir in ipairs((win32.GetEnvironmentVariable("PATH") or ""):split(";")) do
+        dir = dir:gsub('"', ''):gsub("\\+$", "")
+        if dir ~= "" then   -- an empty entry would search the root of the current drive
+            table.append(f, FindExeFiles(dir .. "\\" .. s, pathext))
+        end
     end
     return f
 end
 
+-- Environment variable names starting with s, sorted; enclose wraps them in %...%
 function FindEnv(s, enclose)
     s = s:upper()
     local e = {}
-
-    local env = win32.GetEnvironmentStrings();
-    for k,v in pairs(env) do
+    for k in pairs(win32.GetEnvironmentStrings()) do
         if k:upper():beginswith(s) then
-            if enclose then
-                e[#e+1] = "%"..k.."%"
-            else
-                e[#e+1] = k
-            end
+            e[#e+1] = enclose and ("%" .. k .. "%") or k
         end
     end
-
-    return e;
+    table.sort(e, CaseInsensitiveLess)  -- pairs() order is random
+    return e
 end
 
-function FindEnvBegin(s)
-    local count = 0
-    for c in s:gmatch("%%") do
-        count = count + 1
+-- Where an unclosed %VAR starts in s (an odd number of %), or nil
+local function FindEnvBegin(s)
+    local _, count = s:gsub("%%", "")
+    if count % 2 == 1 then
+        return s:match("^.*()%%")       -- the last %
     end
-    if count%2 == 1 then
-        return s:match'^.*()%%' -- Find last of '%'
-    else
-        return nil
-    end
+    return nil
 end
 
+-- doskey aliases starting with s
 function FindAlias(s)
     s = s:lower()
     local a = {}
-    local aliases = win32.GetConsoleAliases("cmd.exe")
-    if aliases then
-        for k,v in pairs(aliases) do
-            if k:lower():beginswith(s) then
-                a[#a+1] = k
-            end
+    for k in pairs(win32.GetConsoleAliases("cmd.exe") or {}) do
+        if k:lower():beginswith(s) then
+            a[#a+1] = k
         end
     end
-    return a;
-end
-
-function RegEnumKeyEx(k)
-	local l = {}
-	if k then
-		local i = 0
-		local n = win32.RegEnumKeyEx(k, i)
-		while n do
-			table.insert(l, n)
-			i = i + 1
-			n = win32.RegEnumKeyEx(k, i)
-		end
-	end
-	return l
+    return a
 end
 
 local reg_root_keys = {
-	HKCU = win32.HKEY.CURRENT_USER,
-	HKCR = win32.HKEY.CLASSES_ROOT,
-	HKLM = win32.HKEY.LOCAL_MACHINE,
-	HKCC = win32.HKEY.CURRENT_CONFIG,
-	HKU = win32.HKEY.USERS,
-	HKEY_CURRENT_USER = win32.HKEY.CURRENT_USER,
-	HKEY_CLASSES_ROOT = win32.HKEY.CLASSES_ROOT,
-	HKEY_LOCAL_MACHINE = win32.HKEY.LOCAL_MACHINE,
-	HKEY_CURRENT_CONFIG = win32.HKEY.CURRENT_CONFIG,
-	HKEY_USERS = win32.HKEY.USERS,
+    HKCU = win32.HKEY.CURRENT_USER,
+    HKCR = win32.HKEY.CLASSES_ROOT,
+    HKLM = win32.HKEY.LOCAL_MACHINE,
+    HKCC = win32.HKEY.CURRENT_CONFIG,
+    HKU = win32.HKEY.USERS,
+    HKEY_CURRENT_USER = win32.HKEY.CURRENT_USER,
+    HKEY_CLASSES_ROOT = win32.HKEY.CLASSES_ROOT,
+    HKEY_LOCAL_MACHINE = win32.HKEY.LOCAL_MACHINE,
+    HKEY_CURRENT_CONFIG = win32.HKEY.CURRENT_CONFIG,
+    HKEY_USERS = win32.HKEY.USERS,
 }
 
-function findlast(s)
-    local i = s:reverse():find("\\", 1, true)   -- TODO Can this be better?
-    if i then
-        i = #s - i + 1
+-- The names of an open key's subkeys
+local function RegSubkeys(k)
+    local l = {}
+    local i = 0
+    local n = win32.RegEnumKeyEx(k, i)
+    while n do
+        l[#l+1] = n
+        i = i + 1
+        n = win32.RegEnumKeyEx(k, i)
     end
-    return i
+    return l
 end
 
+-- Registry keys completing s: "HKCU\Soft" -> { "Software\" }, "HK" -> root keys
 function FindRegKey(s)
-    local i = findlast(s)
-    local p
-    if i then
-        p = s:sub(i + 1)
-        p = p:lower()
-        s = s:sub(1, i - 1)
-	else
-        p = s:upper()
-        s = nil
-	end
-
     local r = {}
-	if s then
-        local k
-        i = s:find("\\", 1, true)
-        if i then
-            local ks = s:sub(1, i - 1):upper()
-            k = win32.RegOpenKey(reg_root_keys[ks], s:sub(i + 1))
-        else
-            k = reg_root_keys[s:upper()]
+    local last = s:match("^.*()\\")    -- the last \
+    if not last then
+        local p = s:upper()
+        for k in pairs(reg_root_keys) do
+            if k:beginswith(p) then r[#r+1] = k .. "\\" end
         end
+        return r
+    end
 
-        if k then
-            local c = RegEnumKeyEx(k)
-            for i,v in ipairs(c) do
-                if v:lower():beginswith(p) then
-                    r[#r+1] = v.."\\"
-                end
-            end
-            win32.RegCloseKey(k)
-        end
-	else
-        for k,v in pairs(reg_root_keys) do
-            if k:beginswith(p) then
-                r[#r+1] = k.."\\"
-            end
-        end
-	end
+    local parent, p = s:sub(1, last - 1), s:sub(last + 1):lower()
+    local k
+    local first = parent:find("\\", 1, true)
+    if first then
+        local root = reg_root_keys[parent:sub(1, first - 1):upper()]
+        k = root and win32.RegOpenKey(root, parent:sub(first + 1))
+    else
+        k = reg_root_keys[parent:upper()]
+    end
 
+    if k then
+        for _, v in ipairs(RegSubkeys(k)) do
+            if v:lower():beginswith(p) then r[#r+1] = v .. "\\" end
+        end
+        win32.RegCloseKey(k)
+    end
     return r
 end
 
-command_sep = {
-    ["&"] = true;
-    ["|"] = true;
-    ["&&"] = true;
-    ["||"] = true;
-}
+-- The lines a command prints (run by cmd.exe)
+function GetCmdOutput(cmd)
+    local d = {}
+    if not cmd then return d end
+    local f1 = io.popen(cmd, 'r')
+    if not f1 then return d end
+    for line in f1:lines() do
+        d[#d+1] = line
+    end
+    f1:close()
+    return d
+end
 
-redirect_sep = {
-    [">"] = true;
-    [">>"] = true;
-    ["<"] = true;
-    ["2>"] = true;
-}
+-- 32-bit FNV-1a hash of a string, as 8 hex digits
+local function Hash(s)
+    local h = 0x811c9dc5
+    for j = 1, #s do
+        h = ((h ~ s:byte(j)) * 0x01000193) & 0xffffffff
+    end
+    return string.format("%08x", h)
+end
 
+-- GetCmdOutput, remembered in %TEMP% for the given number of seconds. Each Tab press starts a
+-- new Lua state, so this is the only way to reuse slow output between presses.
+--   key_extra: anything else the output depends on, e.g. the current directory
+-- Empty output (often a failure) isn't stored.
+function CachedCmdOutput(cmd, seconds, key_extra)
+    local key = cmd .. "|" .. (key_extra or "")
+    local path = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\RadLine-cache-" .. Hash(key) .. ".txt"
+
+    local f = io.open(path, "rb")
+    if f then
+        local t = tonumber(f:read("l") or "")
+        if t and os.time() - t < seconds and f:read("l") == key then
+            local d = {}
+            for line in f:lines() do d[#d+1] = line end
+            f:close()
+            return d
+        end
+        f:close()
+    end
+
+    local d = GetCmdOutput(cmd)
+    if #d > 0 then
+        f = io.open(path, "wb")
+        if f then
+            f:write(os.time(), "\n", key, "\n", table.concat(d, "\n"), "\n")
+            f:close()
+        end
+    end
+    return d
+end
+
+-- Completers ------------------------------------------------------------------------------------
+
+-- The word being completed without quotes, and where its last path part starts
 function GetParam(params, p)
     local s = params[p] or ""
     local i = s:match'^.*()[\\/]' -- Find last of '\' or '/'
@@ -262,133 +317,261 @@ function GetParam(params, p)
 end
 
 function FindPotentialDefault(params, p)
-    local s,i = GetParam(params, p)
-    return FindFiles(s.."*", FindFilesE.All), i
+    local s, i = GetParam(params, p)
+    return FindFiles(s .. "*", FindFilesE.All), i
 end
 
 function FindPotentialExe(params, p)    -- checks path, no alias
-    local s,i = GetParam(params, p)
-    local f = {}
-    table.concat_if(f, s:lower(), internal)
-    table.concat(f, FindFiles(s.."*", FindFilesE.DirOnly))
-    table.concat(f, FindExeFiles(s))
-    table.concat(f, FindPathExeFiles(s))
-    return f, i
+    local s, i = GetParam(params, p)
+    local f = MatchPrefix(internal, s)
+    table.append(f, FindFiles(s .. "*", FindFilesE.DirOnly))
+    table.append(f, FindExeFiles(s))
+    table.append(f, FindPathExeFiles(s))
+    return Unique(f), i
 end
 
 function FindPotentialDirs(params, p)
-    local s,i = GetParam(params, p)
-    return FindFiles(s.."*", FindFilesE.DirOnly), i
+    local s, i = GetParam(params, p)
+    return FindFiles(s .. "*", FindFilesE.DirOnly), i
 end
 
 function FindPotentialDlls(params, p)
-    local s,i = GetParam(params, p)
-    return FindFiles(s.."*.dll", FindFilesE.FileOnly), i
+    local s, i = GetParam(params, p)
+    return FindFiles(s .. "*.dll", FindFilesE.FileOnly), i
 end
 
 function FindPotentialAlias(params, p)
-    local s,i = GetParam(params, p)
-    return FindAlias(s)
+    local s = GetParam(params, p)
+    return FindAlias(s), 1
 end
 
 function FindPotentialEnv(params, p)
-    local s,i = GetParam(params, p)
-    return FindEnv(s, false)
+    local s = GetParam(params, p)
+    return FindEnv(s, false), 1
 end
 
-function LookUpExt(t, key)
-    local pathext = win32.GetEnvironmentVariable("PATHEXT"):split(";")
-    for _,i in ipairs(pathext) do
-        local f = rawget(t, (key..i):lower())
-        if f then
-            return f
+-- Lines of the command in command_output[program], e.g. names a batch file prints
+function FindPotentialCmdOutput(params, p)
+    local s = GetParam(params, p)
+    return MatchPrefix(GetCmdOutput(command_output[params[1]]), s), 1
+end
+
+-- Building blocks for user completers ------------------------------------------------------------
+
+-- Option names copied from --help text, without their placeholders:
+--   "--theme <theme>" -> "--theme", "--buffers=[N]" -> "--buffers=", "--plain..." -> "--plain"
+function CleanOptions(list)
+    local r = {}
+    for _, o in ipairs(list) do
+        o = o:gsub("%s.*$", ""):gsub("=.*$", "="):gsub("%.%.%.$", "")
+        r[#r+1] = o
+    end
+    return r
+end
+
+local function Resolve(v, params, p)
+    if type(v) == "function" then return v(params, p) end
+    return v
+end
+
+-- Completion for a program's options and their values.
+--   options:  list of options, or function(params, p) returning one
+--   values:   { [option] = list, or function(params, p) returning one } for the word after
+--             that option. "/" options match in any case (/IM = /im), "-" options exactly.
+--   fallback: completer for any other word (default: file names)
+function OptionCompleter(options, values, fallback)
+    values = values or {}
+    fallback = fallback or FindPotentialDefault
+    return function(params, p)
+        local s = GetParam(params, p)
+        local prev = params[p - 1] or ""
+        local v = values[prev]
+        if v == nil and prev:sub(1, 1) == "/" then v = values[prev:lower()] end
+        if p > 1 and v ~= nil then
+            return MatchPrefix(Resolve(v, params, p), s), 1
         end
+        local c = s:sub(1, 1)
+        if c == "-" or c == "/" then
+            return MatchPrefix(Resolve(options, params, p), s), 1
+        end
+        return fallback(params, p)
+    end
+end
+
+-- Completion for a program that runs another command: gsudo, start, ...
+-- The command and everything after it complete as if it had been typed on its own,
+-- e.g. "gsudo git checkout ma".
+--   options:       the wrapper's own options (before the command)
+--   value_options: { [option] = true } for options followed by a value (start /d dir)
+--   title:         a quoted first word is a window title, not the command (start "x" prog)
+function WrapperCompleter(options, value_options, title)
+    value_options = value_options or {}
+    return function(params, p)
+        local k = 2
+        while k < p do
+            local w = params[k] or ""
+            local c = w:sub(1, 1)
+            if title and k == 2 and c == '"' then
+                k = k + 1
+            elseif c == "/" or c == "-" then
+                k = k + (value_options[w:lower()] and 2 or 1)
+            else
+                break
+            end
+        end
+        if p < k then                                -- the value of one of the wrapper's options
+            return FindPotentialDefault(params, p)
+        end
+        if p == k then
+            local s = GetParam(params, p)
+            local c = s:sub(1, 1)
+            if c == "/" or c == "-" then
+                return MatchPrefix(options, s), 1
+            end
+            return FindPotentialExe(params, p)
+        end
+        local sub = {}
+        for j = k, #params do sub[#sub+1] = params[j] end
+        return FindPotential(sub, p - k + 1)
+    end
+end
+
+-- Command tables --------------------------------------------------------------------------------
+
+-- The name a command table is keyed by: no quotes, no directory, lower case.
+-- "C:\Program Files\Git\cmd\git.exe" -> git.exe
+local function CommandName(s)
+    s = (s or ""):gsub('"', '')
+    return (s:match("[^\\/]*$") or s):lower()
+end
+
+-- Command tables are case-insensitive, and "git" finds an entry for "git.exe"
+-- (and "git.exe" an entry for "git"), trying the extensions in PATHEXT order.
+local function LookUpExt(t, key)
+    if type(key) ~= "string" then return nil end
+    key = CommandName(key)
+    local f = rawget(t, key)
+    if f ~= nil then return f end
+    for _, ext in ipairs((win32.GetEnvironmentVariable("PATHEXT") or ""):split(";")) do
+        f = rawget(t, key .. ext:lower())
+        if f ~= nil then return f end
+    end
+    local base = key:match("^(.+)%.[^.]+$")
+    if base then
+        f = rawget(t, base)
+        if f ~= nil then return f end
     end
     return rawget(t, "_default")
 end
 
-command_fn = setmetatable({
+local function SetLower(t, key, value)
+    rawset(t, type(key) == "string" and key:lower() or key, value)
+end
+
+local function CommandTable(t)
+    local lower = {}
+    for k, v in pairs(t) do SetLower(lower, k, v) end
+    return setmetatable(lower, { __index = LookUpExt, __newindex = SetLower })
+end
+
+-- A completer for everything after the program name: see Completer()
+command_completer = CommandTable({})
+
+-- Or, for simple cases, data by position:
+command_command = CommandTable({})  -- the first argument: list or completer
+command_options = CommandTable({})  -- words starting with / or -: list or completer
+command_fn = CommandTable({         -- anything else: completer
     _default = FindPotentialDefault,
     cd = FindPotentialDirs,
     chdir = FindPotentialDirs,
     md = FindPotentialDirs,
     mkdir = FindPotentialDirs,
     pushd = FindPotentialDirs,
-}, { __index = LookUpExt })
+})
+command_output = CommandTable({})   -- for FindPotentialCmdOutput: the command to run
 
-command_options = setmetatable({}, { __index = LookUpExt })
-command_command = setmetatable({}, { __index = LookUpExt }) -- first command line argument
+-- Use fn for every argument of the program
+function Completer(name, fn)
+    command_completer[name] = fn
+end
 
-other_env = {
-    "%CD%", "%CMDCMDLINE%", "%CMDEXTVERSION%", "%DATE%", "%ERRORLEVEL%", "%RANDOM%", "%TIME%",
-    "%FIRMWARE_TYPE%", "%HighestNumaNodeNumber%",
-    "%__APPDIR__%", "%__CD__%", "%__PID__%", "%__TICK__%", "%__USERCD__%", "%RADLINE_LOADED%", "%RADLINE_DIR%",
-    "%=ExitCode%", "%=ExitCodeAscii%", "%=C:%", "%=D:%", "%=E:%", "%=F:%"
+-- FindPotential ---------------------------------------------------------------------------------
+
+command_sep = {
+    ["&"] = true;
+    ["|"] = true;
+    ["&&"] = true;
+    ["||"] = true;
 }
 
-function GetCmdOutput(cmd)
-    local d = {}
-    local f1 = io.popen(cmd, 'r')
-    for line in f1:lines() do
-        d[#d+1] = line
+redirect_sep = {
+    [">"] = true;
+    [">>"] = true;
+    ["<"] = true;
+    ["2>"] = true;
+}
+
+-- The command the parameter at p belongs to starts after the last "&", "|", "&&" or "||".
+-- Returns that command's own params (so params[1] is the command) and p relative to them.
+local function CurrentCommand(params, p)
+    local first = 1
+    for j = p - 1, 1, -1 do
+        if command_sep[params[j]] then
+            first = j + 1
+            break
+        end
     end
-    f1:close()
-    return d
+    if first == 1 then return params, p end
+    local sub = {}
+    for j = first, #params do sub[#sub+1] = params[j] end
+    return sub, p - first + 1
 end
 
-command_output = setmetatable({}, { __index = LookUpExt })
-
-function FindPotentialCmdOutput(params, p)
-    local s,i = GetParam(params, p)
-    local command = params[1]
-    local f = {}
-    table.concat_if(f, s:lower(), GetCmdOutput(command_output[command]))
-    return f
+-- A list or a completer from a command table
+local function Apply(v, params, p, s)
+    if type(v) == "function" then return v(params, p) end
+    return MatchPrefix(v, s), 1
 end
 
+-- Called by RadLine.dll: the completions for params[p], and where in it they replace from
 function FindPotential(params, p)
-    local s,i = GetParam(params, p)
+    params, p = CurrentCommand(params, p)
+    local s, i = GetParam(params, p)
     local e = FindEnvBegin(s)
 
     if e then
-        local f = {}
-        table.concat(f, FindEnv(s:sub(e + 1), true))
-        table.concat_if(f, s:sub(e):lower(), other_env)
+        local f = FindEnv(s:sub(e + 1), true)
+        table.append(f, Unique(MatchPrefix(OtherEnv(), s:sub(e))))
         return f, (e + i - 1)
-    elseif p == 1 or command_sep[params[p - 1]] then
+    elseif p == 1 then
         local f = {}
         if i == 1 then
-            table.concat_if(f, s:lower(), internal)
-            table.concat(f, FindFiles(s.."*", FindFilesE.DirOnly))
-            table.concat(f, FindExeFiles(s))
-            table.concat(f, FindPathExeFiles(s))
-            table.concat(f, FindAlias(s))
+            table.append(f, MatchPrefix(internal, s))
+            table.append(f, FindFiles(s .. "*", FindFilesE.DirOnly))
+            table.append(f, FindExeFiles(s))
+            table.append(f, FindPathExeFiles(s))
+            table.append(f, FindAlias(s))
         else
-            table.concat(f, FindFiles(s.."*", FindFilesE.DirOnly))
-            table.concat(f, FindExeFiles(s))
+            table.append(f, FindFiles(s .. "*", FindFilesE.DirOnly))
+            table.append(f, FindExeFiles(s))
         end
-        return f, i
-    elseif p > 1 and redirect_sep[params[p - 1]] then
-        return FindFiles(s.."*", FindFilesE.All), i
-    else
-        local command = params[1]
-        local cmd = command_command[command]
-        if s:sub(1, 1) == "/" or s:sub(1, 1) == "-" then
-            local f = {}
-            table.concat_if(f, s:lower(), command_options[command])
-            return f
-        elseif p == 2 and cmd then
-            if type(cmd) == "function" then
-                return cmd(params, p)
-            else
-                local f = {}
-                table.concat_if(f, s:lower(), cmd)
-                return f
-            end
-        else
-            -- TODO Unquote and remove path ???
-            local fn = command_fn[command]
-            return fn(params, p)
-        end
+        return Unique(f), i
+    elseif redirect_sep[params[p - 1]] then
+        return FindFiles(s .. "*", FindFilesE.All), i
     end
+
+    local command = params[1]
+    local completer = command_completer[command]
+    if completer then
+        return completer(params, p)
+    end
+    local c = s:sub(1, 1)
+    if c == "/" or c == "-" then
+        return Apply(command_options[command], params, p, s)
+    end
+    local first = command_command[command]
+    if p == 2 and first then
+        return Apply(first, params, p, s)
+    end
+    return command_fn[command](params, p)
 end
