@@ -37,6 +37,62 @@ function win32dir(pattern)
     end
 end
 
+-- The folders RadLine loads scripts from, highest priority first: each "<dir>\?.lua" entry of
+-- package.path. RadLine.dll sets these to
+--   %LOCALAPPDATA%\RadSoft\RadLine   your own scripts
+--   <RadLine.dll folder>\Site        scripts for every user of this computer
+--   the folder of RadLine.dll        the installed scripts
+function RadLineDirs()
+    local dirs, seen = {}, {}
+    for pattern in package.path:gmatch("[^;]+") do
+        local dir = pattern:match("^(.*)[\\/]%?%.lua$")
+        if dir and not seen[dir:lower()] then
+            seen[dir:lower()] = true
+            dirs[#dirs + 1] = dir
+        end
+    end
+    return dirs
+end
+
+-- Runs every *.lua in the <subdir> folder of each RadLineDirs() folder, in alphabetical order of
+-- file name (so a later file can change what an earlier one set).
+-- A file in a higher-priority folder replaces the one with the same name in a lower one: to
+-- change an installed Completions\git.lua, put your own Completions\git.lua in
+-- %LOCALAPPDATA%\RadSoft\RadLine; an empty file turns it off.
+-- Subfolders (such as Completions\lib\) aren't run: they're for require.
+-- A file with an error is skipped so the rest still run.
+-- Returns the error messages and the paths of the files run.
+function LoadScripts(subdir)
+    local win32 = require "lrwin32"
+    local files = {}    -- lowercase name -> path
+    local dirs = RadLineDirs()
+    for d = #dirs, 1, -1 do     -- lowest priority first, so higher ones replace
+        local dir = dirs[d] .. "\\" .. subdir
+        for name, data in win32dir(dir .. "\\*.lua") do
+            -- name check too: *.lua also matches e.g. foo.luac through its 8.3 short name
+            if (data.dwFileAttributes & win32.FILE_ATTRIBUTE.DIRECTORY) == 0
+               and name:lower():match("%.lua$") then
+                files[name:lower()] = dir .. "\\" .. name
+            end
+        end
+    end
+
+    local names = {}
+    for name in pairs(files) do names[#names + 1] = name end
+    table.sort(names)
+
+    local errors, loaded = {}, {}
+    for _, name in ipairs(names) do
+        local ok, err = pcall(dofile, files[name])
+        if ok then
+            loaded[#loaded + 1] = files[name]
+        else
+            errors[#errors + 1] = err
+        end
+    end
+    return errors, loaded
+end
+
 function string.split(s, sep)
     local fields = {}
 

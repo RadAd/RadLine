@@ -114,3 +114,11 @@ function GetEnvironmentVariable(name)
         end
     end
 end
+
+-- Your own dynamic variables: Env\*.lua from each RadLine folder (see LoadScripts in Utils.lua),
+-- e.g. %LOCALAPPDATA%\RadSoft\RadLine\Env\mine.lua containing
+--   function env.__WEEK__() return os.date("%V") end
+-- A UserRadEnv.lua there replaces this file: it needs a GetEnvironmentVariable(name) function,
+-- and can call LoadScripts("Env") to keep the Env files.
+-- A file with an error is skipped; its message is kept in UserRadEnvErrors.
+UserRadEnvErrors = LoadScripts("Env")

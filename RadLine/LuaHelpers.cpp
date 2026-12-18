@@ -24,10 +24,13 @@ void SetLuaPath(lua_State* lua)
         cur_path = LuaPopString(lua);
 #endif
 
+        // Highest priority first. The machine-wide Site folder is under the install folder rather
+        // than %ProgramData%, where any user can create files that would then run for every user.
+        const std::string strSitePath = std::string(strRadLinePath) + R"(\Site)";
         const char* paths[] = {
-            R"(%LOCALAPPDATA%\RadSoft\RadLine)",
-            R"(%ProgramData%\RadSoft\RadLine)",
-            strRadLinePath,
+            R"(%LOCALAPPDATA%\RadSoft\RadLine)",    // this user's scripts
+            strSitePath.c_str(),                    // scripts for every user, added by an administrator
+            strRadLinePath,                         // the installed scripts
         };
         for (const char* p : paths)
         {

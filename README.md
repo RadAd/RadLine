@@ -10,7 +10,7 @@ Improved command line completion for cmd.exe
 
 Dependencies
 -------
-+ ![minhook](https://img.shields.io/badge/minhook-fdcbfb2-blue) [![Minhook](https://img.shields.io/github/commits-since/m417z/minhook/fdcbfb2)](https://github.com/m417z/minhook/commits/multihook/)
++ ![minhook](https://img.shields.io/badge/minhook-a29d6c5-blue) [![Minhook](https://img.shields.io/github/commits-since/m417z/minhook/a29d6c5)](https://github.com/m417z/minhook/commits/multihook/)
 
 
 Details
@@ -26,6 +26,39 @@ Command line completion
 This was the main reason for creating this utility. Completion is looked up using the lua script [RadLine.lua](RadLine.lua).
 The function `FindPotential` is called with the current command line and returns an array of potential matches.
 The matches are then listed under the current line.
+
+Customizing
+-----------
+
+RadLine looks for its scripts in these folders, first match wins:
+
+1. `%LOCALAPPDATA%\RadSoft\RadLine` - your own customizations
+2. `Site` in the folder `RadLine.dll` is in - customizations for every user of the computer
+3. the folder `RadLine.dll` is in - the installed scripts
+
+Only administrators can write to `Site` when RadLine is installed in `Program Files`. The installer doesn't put files there, so upgrades leave it alone.
+
+Completions for each program are in `Completions\*.lua`, and dynamic environment variables in `Env\*.lua`.
+All of these files are run from every folder, in alphabetical order of file name.
+A file replaces the one with the same name in a folder lower in the list.
+
+| To | Do this in `%LOCALAPPDATA%\RadSoft\RadLine` |
+|----|----------------------------------------------|
+| Add completions for a program | Add `Completions\myprog.lua` |
+| Change the installed completions for a program | Add your own `Completions\git.lua` |
+| Turn off the installed completions for a program | Add an empty `Completions\git.lua` |
+| Add a dynamic environment variable | Add `Env\mine.lua` with e.g. `function env.__WEEK__() return os.date("%V") end` |
+
+For example, `Completions\ping.lua`:
+```lua
+command_command["ping.exe"] = { "www.google.com", "myserver" }
+```
+
+To take over completely, put your own `UserRadLine.lua` or `UserRadEnv.lua` in one of these folders: it replaces the installed one.
+- `UserRadLine.lua` needs `require "RadLine"` (for `FindPotential`), and can call `LoadScripts("Completions")` to keep the completion files.
+- `UserRadEnv.lua` needs a `GetEnvironmentVariable(name)` function, and can call `LoadScripts("Env")` to keep the `Env` files.
+
+Run the tests with `lua tests\run.lua`.
 
 Auto terminate batch file
 -------------------------

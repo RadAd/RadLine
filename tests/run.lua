@@ -49,6 +49,41 @@ local C = '"' .. repo .. '"'   -- for git -C
 local cases = {
     -- loader and helpers
     { name = "completion files load without errors", check = function() return #UserRadLineErrors == 0, UserRadLineErrors[1] end },
+    { name = "env files load without errors", check = function()
+        require "UserRadEnv"
+        return #UserRadEnvErrors == 0, UserRadEnvErrors[1]
+    end },
+    { name = "a user folder adds, replaces and turns off scripts", check = function()
+        -- A throwaway user folder ahead of the installed one, as %LOCALAPPDATA%\RadSoft\RadLine is
+        local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-user"
+        sh('rmdir /s /q "' .. user .. '"')
+        sh('mkdir "' .. user .. '\\Completions" "' .. user .. '\\Env"')
+        local function write(name, text)
+            local f = assert(io.open(user .. "\\" .. name, "w")); f:write(text); f:close()
+        end
+        write("Completions\\zz_mine.lua", 'command_command["mine"] = { "added" }')
+        write("Completions\\winget.lua", "LayerTestWinget = \"replaced\"")
+        write("Completions\\rg.lua", "")
+        write("Env\\mine.lua", 'env.__MINE__ = "x"')
+
+        local saved = package.path
+        package.path = user .. "\\?;" .. user .. "\\?.lua;" .. saved
+        require "UserRadEnv"
+        local errs, loaded = LoadScripts("Completions")
+        local enverrs = LoadScripts("Env")
+        package.path = saved
+
+        local from = {}
+        for _, path in ipairs(loaded) do from[path:match("[^\\]+$"):lower()] = path end
+        local function in_user(name) return (from[name] or ""):lower():beginswith(user:lower()) end
+        if #errs > 0 or #enverrs > 0 then return false, errs[1] or enverrs[1] end
+        if not in_user("zz_mine.lua") then return false, "user file not added" end
+        if not in_user("winget.lua") or LayerTestWinget ~= "replaced" then return false, "installed winget.lua not replaced" end
+        if not in_user("rg.lua") then return false, "empty rg.lua didn't replace the installed one" end
+        if not from["git.lua"] or in_user("git.lua") then return false, "installed git.lua not loaded" end
+        if env.__MINE__ ~= "x" then return false, "Env\\mine.lua not loaded" end
+        return true
+    end },
     { name = "MatchPrefix ignores case and quotes", check = function()
         local r = MatchPrefix({ '"Apache Conf"', "apple", "Banana" }, '"AP')
         return #r == 2 and r[1] == '"Apache Conf"' and r[2] == "apple", "got " .. #r
