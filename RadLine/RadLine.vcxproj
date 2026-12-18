@@ -248,6 +248,13 @@
     </CopyFileToFolders>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <PropertyGroup Label="Debugging">
+    <LocalDebuggerCommand>cmd.exe</LocalDebuggerCommand>
+    <LocalDebuggerCommandArguments>/D /K $(TargetDir)\RLoadDll.exe - $(TargetPath)</LocalDebuggerCommandArguments>
+    <LocalDebuggerWorkingDirectory>$(SolutionDir)</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+    <LocalDebuggerEnvironment>PATH=$(SolutionDir)Lua\Bin$(Platform);%PATH%</LocalDebuggerEnvironment>
+  </PropertyGroup>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>
