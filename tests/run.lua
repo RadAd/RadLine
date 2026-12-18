@@ -16,16 +16,9 @@ package.path = dir .. "\\?;" .. dir .. "\\?.lua"
 
 local win32 = require "lrwin32"
 require "Utils"         -- for win32dir
--- Load UserRadLine the way RadLine.dll does (LuaGetModuleFileName): the first package.path
--- entry that exists, where a folder counts as existing, then dofile. A folder named
--- UserRadLine next to UserRadLine.lua is found first and fails to load.
+-- Load UserRadLine the way RadLine.dll does (LuaRequire): require in protected mode
 do
-    local file
-    for pattern in package.path:gmatch("[^;]+") do
-        local candidate = pattern:gsub("%?", "UserRadLine")
-        if win32dir(candidate)() then file = candidate; break end
-    end
-    local ok, err = pcall(dofile, file)
+    local ok, err = pcall(require, "UserRadLine")
     if not ok then
         print("FAIL  loading UserRadLine as RadLine.dll does: " .. tostring(err))
         os.exit(1)

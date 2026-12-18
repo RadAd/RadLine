@@ -97,47 +97,36 @@ inline std::vector<std::wstring> LuaPopVectorOfStrings(lua_State* lua)
     return vs;
 }
 
-inline std::wstring LuaGetModuleFileName(lua_State* lua, std::wstring_view module)
-{
-    assert(lua_gettop(lua) == 0);
-    lua_getglobal(lua, "package");
-    lua_getfield(lua, -1, "path");
-    std::wstring cur_path = LuaPopString(lua);
-    lua_pop(lua, 1);
-    assert(lua_gettop(lua) == 0);
-
-    const std::vector<std::wstring_view> paths = Split(cur_path, L';');
-    for (std::wstring_view p : paths)
-    {
-        std::wstring strFile(p);
-        Replace(strFile, L"?", module);
-        if (PathFileExists(strFile.c_str()))
-            return strFile;
-    }
-
-    return {};
-}
-
-inline int LuaLoadModule(lua_State* lua)
-{
-    std::wstring module = LuaPopString(lua);
-    assert(lua_gettop(lua) == 0);
-    std::wstring file = LuaGetModuleFileName(lua, module);
-    return luaL_dofile(lua, To_utf8(file).c_str());
-}
-
+// Loads modname with Lua's own require, in protected mode: the first package.path entry that
+// can be opened wins (see SetLuaPath). The path bytes go from package.path to Lua's fopen
+// unchanged, so they stay in the ANSI code page SetLuaPath built them in.
+// On failure msg is Lua's message, which lists every file tried when none was found, and
+// package.loaded[modname] isn't set.
 inline bool LuaRequire(lua_State* lua, const char* modname, std::wstring& msg)
 {
     assert(lua_gettop(lua) == 0);
-    luaL_requiref(lua, modname, LuaLoadModule, TRUE);
-    assert(lua_gettop(lua) == 1);
-    if (lua_isnil(lua, -1))
-        lua_pop(lua, 1);
-    else if (lua_isstring(lua, -1))
-        msg = LuaPopString(lua);
-    else
+    lua_getglobal(lua, "require");
+    lua_pushstring(lua, modname);
+    if (lua_pcall(lua, 1, 0, 0) != LUA_OK)
     {
-        msg = L"Unexpected type from luaL_requiref";
+        // The message has file paths in the ANSI code page, and may have UTF-8 from a script's
+        // error(): read it as UTF-8 if it is valid UTF-8, else as ANSI.
+        size_t len = 0;
+        const char* s = lua_tolstring(lua, -1, &len);
+        if (s != nullptr && len > 0)
+        {
+            UINT cp = CP_UTF8;
+            int wlen = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, s, (int) len, nullptr, 0);
+            if (wlen == 0)
+            {
+                cp = CP_ACP;
+                wlen = MultiByteToWideChar(cp, 0, s, (int) len, nullptr, 0);
+            }
+            msg.assign(wlen, L'\0');
+            MultiByteToWideChar(cp, 0, s, (int) len, msg.data(), wlen);
+        }
+        if (msg.empty())
+            msg = L"Error loading module";
         lua_pop(lua, 1);
     }
     assert(lua_gettop(lua) == 0);
