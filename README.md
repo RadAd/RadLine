@@ -220,6 +220,19 @@ These are worked out each time they are used:
 The `__` variables come from the files in [Env](Env), one per topic (`git.lua` has `__GITROOT__` and `__GITBRANCH__`).
 Add, change or turn them off as shown in [Customizing](#customizing).
 
+### Default values
+
+`%NAME??default%` is the value of `NAME`, or `default` when `NAME` is unset or empty:
+```
+echo Building %CONFIG??Release%
+set OUT=%OUTDIR??C:\build%
+```
+- It works for any variable: `%__GITBRANCH__??none%`, `%[git describe]??untagged%`.
+- The default is used as it is, it isn't expanded: `%A??%B%%` doesn't work.
+- Escape `&`, `|`, `<` and `>` in the default with `^`, as in any variable's value: `%TITLE??Tom ^& Jerry%`.
+- Not with delayed expansion (`!NAME??default!`) or for batch file arguments (`%1`): cmd doesn't ask RadLine for those.
+- An empty default (`%NAME??%`) is the same as no default: Windows can't tell an empty variable from an unset one.
+
 Dependencies
 ------------
 

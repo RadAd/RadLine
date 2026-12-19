@@ -43,12 +43,35 @@ end
 -- Env\*.lua add them, for example: function env.__WEEK__() return os.date("%V") end
 env = {}
 
+-- Splits "name??default" into name and default, or returns nil when there is no default.
+-- In %[command]??default% only a ?? after the command counts, so the command can contain ??.
+local function SplitDefault(name)
+    local n, default
+    if name:beginswith('[') then
+        n, default = name:match("^(%b[])%?%?(.*)$")
+    else
+        n, default = name:match("^(.-)%?%?(.*)$")
+    end
+    if n ~= nil and n ~= "" then
+        return n, default
+    end
+end
+
 -- Called by RadLine.dll for every environment variable cmd reads:
---   %[command]%    the output of the command, its lines joined by ;
---   a name in env  its value
---   anything else  the real environment variable
+--   %name??default%  the value of name, or default when that is unset or empty
+--   %[command]%      the output of the command, its lines joined by ;
+--   a name in env    its value
+--   anything else    the real environment variable
 function GetEnvironmentVariable(name)
-    if name:beginswith('[') and name:endswith(']') then
+    local n, default = SplitDefault(name)
+    if n ~= nil then
+        -- The global, so a replacement GetEnvironmentVariable is used for name too
+        local v = GetEnvironmentVariable(n)
+        if v == nil or v == "" then
+            return default
+        end
+        return v
+    elseif name:beginswith('[') and name:endswith(']') then
         local o = poutput(name:sub(2, -2))
         if o == nil then return nil end
         o = o:gsub('[\r\n]+$', '')    -- drop all trailing line breaks

@@ -92,6 +92,24 @@ local cases = {
         if env.__MINE__ ~= "x" then return false, "Env\\mine.lua not loaded" end
         return true
     end },
+    { name = "%name??default% is the default only when name is unset or empty", check = function()
+        local saved = OrigGetEnvironmentVariable
+        OrigGetEnvironmentVariable = function(n) return ({ SET = "value", EMPTY = "" })[n:upper()] or "" end
+        local got = {
+            GetEnvironmentVariable("SET??d"), GetEnvironmentVariable("UNSET??d"), GetEnvironmentVariable("EMPTY??d"),
+            GetEnvironmentVariable("UNSET??"), GetEnvironmentVariable("UNSET??a b??c"),
+            GetEnvironmentVariable("__PID__??d"), GetEnvironmentVariable("[cmd /c echo a??b]"),
+            GetEnvironmentVariable("[cmd /c rem]??none"),
+        }
+        OrigGetEnvironmentVariable = saved
+        local want = { "value", "d", "d", "", "a b??c", nil, "a??b", "none" }
+        got[6] = tostring(got[6]):match("^%d+$") and "a number" or got[6]   -- __PID__ is a number
+        want[6] = "a number"
+        for k = 1, #want do
+            if got[k] ~= want[k] then return false, k .. ": got " .. tostring(got[k]) .. ", want " .. tostring(want[k]) end
+        end
+        return true
+    end },
     { name = "a user file can replace FindPotential and GetEnvironmentVariable", check = function()
         -- From the first call: RadLine.dll uses a new Lua state for every Tab, so run another lua
         local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-override"
