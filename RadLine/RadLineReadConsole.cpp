@@ -568,7 +568,17 @@ extern "C" {
                 if (cChar == c)
                 {
                     bufstring line(pStr, nNumberOfCharsToRead, *lpNumberOfCharsRead);
-                    Complete(hStdOutput, line, &CursorOffset, &extra, csbi.dwSize);
+                    try
+                    {
+                        Complete(hStdOutput, line, &CursorOffset, &extra, csbi.dwSize);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        // Don't let an exception escape into cmd.exe: keep the line as it is
+                        DebugOut(TEXT("RadLine Complete exception %S\n"), e.what());
+                        if (CursorOffset > line.length())
+                            CursorOffset = line.length();
+                    }
                     LocalInputControl.nInitialChars = (ULONG) line.length();
                 }
                 else if (cChar == ('e' - 'a' + 1))

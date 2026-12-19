@@ -312,9 +312,21 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
         ? std::wstring(line.substr(p->begin, std::min(line.cbegin() + *i, p->end)))
         : std::wstring();
 
+    // Lua sees the word being completed only up to the cursor, as substr is: the position it returns
+    // is in that text, and the rest of the word is replaced by the match
+    std::vector<bufstring_view> luaParams = params;
+    if (p != params.end() && (line.begin() + *i) >= p->begin)
+    {
+        bufstring_view& lp = luaParams[std::distance(params.cbegin(), p)];
+        lp.end = std::min(line.cbegin() + *i, p->end);
+    }
+
     std::wstring msg;
     std::size_t rp = 0;
-    const std::vector<std::wstring> list = findPotential(line, params, p, substr.length(), &rp, msg);
+    const std::vector<std::wstring> list = findPotential(line, luaParams, luaParams.cbegin() + std::distance(params.cbegin(), p), substr.length(), &rp, msg);
+    // FindPotential can return any position: keep it within the text it was given
+    if (rp > substr.length())
+        rp = substr.length();
 
     const COORD posstart = Add(GetConsoleCursorPosition(hConsoleOutput), -(SHORT)*i, size.X);
 
@@ -336,6 +348,7 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
         }
         else if (match.length() > (substr.length() - rp) || list.size() == 1)
         {
+            const size_t oldlength = line.length();    // what is on screen now
             bufstring_view r = p != params.end() ? *p : bufstring_view({ line.end(), line.end() });
 
             bool openquote = false;
@@ -369,10 +382,11 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
                 nr.begin += rp;
                 if (removequote)
                     --nr.begin;
+                const size_t start = nr.begin - line.begin();
                 line.replace(nr.begin, nr.length(), match);
                 refresh = std::min(refresh, nr.begin);
-                *i -= nr.length();
-                *i += match.length();
+                // The cursor goes after the match (it can have been in the middle of the replaced text)
+                *i = start + match.length();
                 r.end = nr.begin + match.length();
             }
 
@@ -395,6 +409,13 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
                 const COORD pos = Add(posstart, (SHORT)(refresh - line.begin()), size.X);
                 SetConsoleCursorPosition(hConsoleOutput, pos);
                 EasyWriteString(hConsoleOutput, refresh);
+                // The line can get shorter (completing in the middle of a word replaces the rest of it):
+                // blank what is left of the old line
+                if (oldlength > line.length())
+                {
+                    DWORD written = 0;
+                    FillConsoleOutputCharacterW(hConsoleOutput, L' ', (DWORD) (oldlength - line.length()), Add(posstart, (SHORT) line.length(), size.X), &written);
+                }
                 // TODO This could cause the screen to scroll shifting posstart
             }
             const int scroll = std::max(Add(posstart, (SHORT)line.length(), size.X).Y - size.Y + 1, 0);

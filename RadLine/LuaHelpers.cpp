@@ -35,7 +35,8 @@ void SetLuaPath(lua_State* lua)
         for (const char* p : paths)
         {
             char strPath[MAX_PATH] = "";
-            ExpandEnvironmentStringsA(p, strPath);
+            if (ExpandEnvironmentStringsA(p, strPath) == 0)
+                continue;   // too long to expand: leave this folder out rather than search "\?"
             if (!cur_path.empty())
                 cur_path += L';';
             cur_path += strPath;

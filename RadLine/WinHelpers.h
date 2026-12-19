@@ -18,11 +18,17 @@ inline DWORD GetCurrentDirectoryW(WCHAR(&rBuffer)[size])
     return GetCurrentDirectoryW(size, rBuffer);
 }
 
+// Returns the length, or 0 with an empty buffer when the variable isn't set or doesn't fit
+// (GetEnvironmentVariableW then returns the size needed, which is past the end of the buffer)
 template <size_t size>
 inline DWORD GetEnvironmentVariableW(LPCWSTR lpName, WCHAR (&rBuffer)[size])
 {
-    DWORD len = GetEnvironmentVariableW(lpName, rBuffer, size);
-    _ASSERTE(len < size);
+    const DWORD len = GetEnvironmentVariableW(lpName, rBuffer, size);
+    if (len == 0 || len >= size)
+    {
+        rBuffer[0] = L'\0';
+        return 0;
+    }
     rBuffer[len] = L'\0';
     return len;
 }
@@ -46,22 +52,31 @@ inline int GetEnvironmentInt(LPCWSTR name, int def = 0)
         return def;
 }
 
+// Return the length (not including the terminating null), or 0 with an empty buffer when it fails
+// or doesn't fit. ExpandEnvironmentStrings returns the size including the terminating null,
+// which when it doesn't fit is the size needed, past the end of the buffer.
 template <size_t size>
 inline DWORD ExpandEnvironmentStringsA(LPCSTR lpSrc, CHAR(&rBuffer)[size])
 {
-    DWORD len = ExpandEnvironmentStringsA(lpSrc, rBuffer, size);
-    _ASSERTE(len < size);
-    rBuffer[len] = L'\0';
-    return len;
+    const DWORD len = ExpandEnvironmentStringsA(lpSrc, rBuffer, size);
+    if (len == 0 || len > size)
+    {
+        rBuffer[0] = '\0';
+        return 0;
+    }
+    return len - 1;
 }
 
 template <size_t size>
 inline DWORD ExpandEnvironmentStringsW(LPCWSTR lpSrc, WCHAR(&rBuffer)[size])
 {
-    DWORD len = ExpandEnvironmentStringsW(lpSrc, rBuffer, size);
-    _ASSERTE(len < size);
-    rBuffer[len] = L'\0';
-    return len;
+    const DWORD len = ExpandEnvironmentStringsW(lpSrc, rBuffer, size);
+    if (len == 0 || len > size)
+    {
+        rBuffer[0] = L'\0';
+        return 0;
+    }
+    return len - 1;
 }
 
 // Expand in place
