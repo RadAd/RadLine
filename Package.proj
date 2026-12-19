@@ -62,7 +62,7 @@
     <!-- Listed, not globbed from the output folder, which can hold files from earlier builds -->
     <ItemGroup>
       <_PackageFile Include="$(BinDir)RadLine.dll;$(BinDir)RLoadDll.exe;$(BinDir)Lua54.dll;$(BinDir)lrwin32.dll" />
-      <_PackageFile Include="$(RootDir)RadLine.lua;$(RootDir)UserRadLine.lua;$(RootDir)UserRadEnv.lua;$(RootDir)Utils.lua;$(RootDir)README.md" />
+      <_PackageFile Include="$(RootDir)RadLine.lua;$(RootDir)Utils.lua;$(RootDir)README.md" />
       <_PackageCompletion Include="$(RootDir)Completions\**\*.lua" />
       <_PackageEnv Include="$(RootDir)Env\**\*.lua" />
     </ItemGroup>

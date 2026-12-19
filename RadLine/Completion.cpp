@@ -132,7 +132,7 @@ namespace {
         std::vector<std::wstring> all;
         try
         {
-            if (!LuaRequire(L.get(), "UserRadLine", msg))
+            if (!LuaRequire(L.get(), "RadLine", msg))
                 return {};
 
             assert(lua_gettop(L.get()) == 0);

@@ -18,11 +18,11 @@ package.path = dir .. "\\?;" .. dir .. "\\?.lua"
 
 local win32 = require "lrwin32"
 require "Utils"         -- for win32dir
--- Load UserRadLine the way RadLine.dll does (LuaRequire): require in protected mode
+-- Load RadLine the way RadLine.dll does (LuaRequire): require in protected mode
 do
-    local ok, err = pcall(require, "UserRadLine")
+    local ok, err = pcall(require, "RadLine")
     if not ok then
-        print("FAIL  loading UserRadLine as RadLine.dll does: " .. tostring(err))
+        print("FAIL  loading RadLine as RadLine.dll does: " .. tostring(err))
         os.exit(1)
     end
 end
@@ -43,13 +43,15 @@ local C = '"' .. repo .. '"'   -- for git -C
 
 local cases = {
     -- loader and helpers
-    { name = "completion files load without errors", check = function() return #UserRadLineErrors == 0, UserRadLineErrors[1] end },
+    { name = "completion files load without errors", check = function()
+        local errs = ScriptErrors.Completions
+        return #errs == 0, errs[1]
+    end },
     { name = "env files load without errors", check = function()
-        require "UserRadEnv"
-        return #UserRadEnvErrors == 0, UserRadEnvErrors[1]
+        local errs = ScriptErrors.Env
+        return #errs == 0, errs[1]
     end },
     { name = "env files add the dynamic variables", check = function()
-        require "UserRadEnv"
         for _, name in ipairs({ "__PID__", "__TICK__", "__CPI__", "__CPO__", "__USERCD__",
                                 "__GITROOT__", "__GITBRANCH__", "__CONSOLEWIDTH__", "__CONSOLEHEIGHT__" }) do
             if env[name] == nil then return false, name .. " missing" end
@@ -75,7 +77,6 @@ local cases = {
 
         local saved = package.path
         package.path = user .. "\\?;" .. user .. "\\?.lua;" .. saved
-        require "UserRadEnv"
         local errs, loaded = LoadScripts("Completions")
         local enverrs = LoadScripts("Env")
         package.path = saved
@@ -90,6 +91,38 @@ local cases = {
         if not from["git.lua"] or in_user("git.lua") then return false, "installed git.lua not loaded" end
         if env.__MINE__ ~= "x" then return false, "Env\\mine.lua not loaded" end
         return true
+    end },
+    { name = "a user file can replace FindPotential and GetEnvironmentVariable", check = function()
+        -- From the first call: RadLine.dll uses a new Lua state for every Tab, so run another lua
+        local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-override"
+        sh('rmdir /s /q "' .. user .. '"')
+        sh('mkdir "' .. user .. '\\Completions" "' .. user .. '\\Env"')
+        local function write(name, text)
+            local f = assert(io.open(user .. "\\" .. name, "w")); f:write(text); f:close()
+        end
+        write("Completions\\zz_wrap.lua", [[
+local installed = FindPotential
+function FindPotential(params, p)
+    local r, i = installed(params, p)
+    table.insert(r, 1, "FROM-USER")
+    return r, i
+end]])
+        write("Env\\zz_wrap.lua", [[
+local installed = GetEnvironmentVariable
+function GetEnvironmentVariable(name)
+    if name:upper() == "RADLINE_TEST" then return "from user" end
+    return installed(name)
+end]])
+        write("check.lua", string.format([[
+package.cpath = %q .. "\\?.dll;" .. package.cpath
+package.path = %q
+require "RadLine"
+io.write(tostring(FindPotential({ "echo", "x" }, 2)[1]), " ", tostring(GetEnvironmentVariable("RADLINE_TEST")))]],
+            dir, user .. "\\?;" .. user .. "\\?.lua;" .. package.path))
+        local lua = arg[-1] or "lua"
+        local h = io.popen('""' .. lua .. '" "' .. user .. '\\check.lua" 2>&1"')   -- cmd /c drops the outer quotes
+        local out = h:read("a"); h:close()
+        return out == "FROM-USER from user", "got " .. out
     end },
     { name = "MatchPrefix ignores case and quotes", check = function()
         local r = MatchPrefix({ '"Apache Conf"', "apple", "Banana" }, '"AP')

@@ -144,7 +144,7 @@ extern "C" {
             lua_register(L.get(), "OrigGetEnvironmentVariable", l_OrigGetEnvironmentVariable);
             try
             {
-                LuaRequire(L.get(), "UserRadEnv", msg);
+                LuaRequire(L.get(), "RadLine", msg);
             }
             catch (const std::exception& e)
             {
@@ -154,7 +154,7 @@ extern "C" {
         }
         assert(!L || lua_gettop(L.get()) == 0);
         if (!msg.empty())
-            EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error loading UserRadEnv: %s\n"), msg.c_str());
+            EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error loading RadLine: %s\n"), msg.c_str());
 
         // When the buffer is too small the caller retries with a bigger buffer.
         // Serve the retry from the result of the first call, so a dynamic variable isn't evaluated twice

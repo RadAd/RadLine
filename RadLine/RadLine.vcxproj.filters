@@ -36,12 +36,6 @@
     <CopyFileToFolders Include="..\RadLine.lua">
       <Filter>Scripts</Filter>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\UserRadLine.lua">
-      <Filter>Scripts</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\UserRadEnv.lua">
-      <Filter>Scripts</Filter>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\Utils.lua">
       <Filter>Scripts</Filter>
     </CopyFileToFolders>

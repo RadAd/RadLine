@@ -68,6 +68,8 @@ Nothing is shipped in `Site`, so upgrades leave it alone.
 Completions for each program are in `Completions\*.lua`, and dynamic environment variables in `Env\*.lua`.
 All of these files are run from every folder, in alphabetical order of file name.
 A file replaces the one with the same name in a folder lower in the list.
+They run after [RadLine.lua](RadLine.lua), so they can change anything it defines, even replace `FindPotential` or `GetEnvironmentVariable`.
+Name a file to run after the others, such as `zz_mine.lua`, to change what they set up.
 
 | To | Do this in `%LOCALAPPDATA%\RadSoft\RadLine` |
 |----|----------------------------------------------|
@@ -82,9 +84,9 @@ For example, `Completions\ping.lua`:
 command_command["ping.exe"] = { "www.google.com", "myserver" }
 ```
 
-To take over completely, put your own `UserRadLine.lua` or `UserRadEnv.lua` in one of these folders: it replaces the installed one.
-- `UserRadLine.lua` needs `require "RadLine"` (for `FindPotential`), and can call `LoadScripts("Completions")` to keep the completion files.
-- `UserRadEnv.lua` needs a `GetEnvironmentVariable(name)` function, and can call `LoadScripts("Env")` to keep the `Env` files.
+To take over completely, put your own `RadLine.lua` in one of these folders: it replaces the installed one.
+It needs a `FindPotential(params, p)` function for completion and a `GetEnvironmentVariable(name)` function
+for the dynamic environment variables, and can call `LoadScripts("Completions")` and `LoadScripts("Env")` to keep those files.
 
 Run the tests with `lua tests\run.lua` (add `-q` to show only failures, skips and the summary).
 

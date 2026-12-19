@@ -1,5 +1,10 @@
--- RadLine completion engine. RadLine.dll calls FindPotential(params, p) on every Tab press,
--- in a new Lua state each time, after loading UserRadLine.lua (which requires this file).
+-- RadLine scripting. RadLine.dll requires this file and calls:
+--   FindPotential(params, p)       on every Tab press, in a new Lua state each time
+--   GetEnvironmentVariable(name)   for every environment variable cmd reads, in one Lua state
+--                                  kept for the life of cmd
+-- The completions are added by Completions\*.lua and the dynamic environment variables by
+-- Env\*.lua, from each RadLine folder (see LoadScripts in Utils.lua). A RadLine.lua in a folder
+-- earlier in the list replaces this file.
 --
 -- A completer is function(params, p) -> list, i
 --   params  the words of the command line, p the one being completed
@@ -18,6 +23,49 @@ function DebugOutLn(s)
 end
 
 DebugOutLn("RadLine " .. _VERSION)
+
+
+-- Dynamic environment variables -------------------------------------------------------------------
+
+-- Runs a command and returns its output, or nil when it can't be run
+function poutput(cmd)
+    local openPop = io.popen(cmd, 'r')
+    if openPop == nil then
+        print("Error popen: "..cmd)
+        return nil
+    end
+    local output = openPop:read('*all')
+    openPop:close()
+    return output
+end
+
+-- The dynamic environment variables: a name in upper case, and a value or a function that returns it.
+-- Env\*.lua add them, for example: function env.__WEEK__() return os.date("%V") end
+env = {}
+
+-- Called by RadLine.dll for every environment variable cmd reads:
+--   %[command]%    the output of the command, its lines joined by ;
+--   a name in env  its value
+--   anything else  the real environment variable
+function GetEnvironmentVariable(name)
+    if name:beginswith('[') and name:endswith(']') then
+        local o = poutput(name:sub(2, -2))
+        if o == nil then return nil end
+        o = o:gsub('[\r\n]+$', '')    -- drop all trailing line breaks
+        o = o:gsub('\r?\n', ';')      -- CRLF or LF is one separator
+        o = o:gsub('\r', ';')         -- lone CR (old Mac style)
+        return o
+    else
+        local e = env[name:upper()]
+        if e == nil then
+            return OrigGetEnvironmentVariable(name)
+        elseif type(e) == "function" then
+            return e()
+        else
+            return e
+        end
+    end
+end
 
 -- Helpers ---------------------------------------------------------------------------------------
 
@@ -57,7 +105,7 @@ internal = {
 }
 
 -- Variables cmd.exe provides that aren't in the environment block.
--- The dynamic variables defined in UserRadEnv.lua (%__TICK__% etc.) are added by OtherEnv().
+-- The dynamic variables from Env\*.lua (%__TICK__% etc.) are added by OtherEnv().
 other_env = {
     "%CD%", "%CMDCMDLINE%", "%CMDEXTVERSION%", "%DATE%", "%ERRORLEVEL%", "%RANDOM%", "%TIME%",
     "%FIRMWARE_TYPE%", "%HighestNumaNodeNumber%",
@@ -65,18 +113,15 @@ other_env = {
     "%=ExitCode%", "%=ExitCodeAscii%", "%=C:%", "%=D:%", "%=E:%", "%=F:%"
 }
 
--- other_env plus the names in UserRadEnv.lua's env table, so new entries there complete
--- without being listed twice. UserRadEnv is only loaded when a %VAR is being completed.
+-- other_env plus the names in the env table, so new entries there complete
+-- without being listed twice.
 local function OtherEnv()
     local r = {}
     table.append(r, other_env)
-    if type(env) ~= "table" then pcall(require, "UserRadEnv") end
-    if type(env) == "table" then
-        local names = {}
-        for k in pairs(env) do names[#names+1] = "%" .. k .. "%" end
-        table.sort(names, CaseInsensitiveLess)      -- pairs() order is random
-        table.append(r, names)
-    end
+    local names = {}
+    for k in pairs(env) do names[#names+1] = "%" .. k .. "%" end
+    table.sort(names, CaseInsensitiveLess)      -- pairs() order is random
+    table.append(r, names)
     return r
 end
 
@@ -575,3 +620,13 @@ function FindPotential(params, p)
     end
     return command_fn[command](params, p)
 end
+
+-- Script folders ----------------------------------------------------------------------------------
+
+-- Completions\*.lua and Env\*.lua from each RadLine folder (see LoadScripts in Utils.lua).
+-- Loaded last, so they can change anything above, even replace FindPotential or GetEnvironmentVariable.
+-- A file with an error is skipped; its message is kept in ScriptErrors.Completions or ScriptErrors.Env.
+ScriptErrors = {
+    Completions = LoadScripts("Completions"),
+    Env = LoadScripts("Env"),
+}

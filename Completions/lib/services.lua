@@ -1,5 +1,5 @@
 -- Windows services, shared by sc.lua and net.lua:  local services = require "Completions.lib.services"
--- (lib\ isn't loaded by the UserRadLine loader, only by require)
+-- (lib\ isn't loaded with the Completions files, only by require)
 
 local M = {}
 
