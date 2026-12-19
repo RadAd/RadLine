@@ -100,34 +100,11 @@ namespace {
         }
     }
 
-#if 0
-    int l_FindAlias(lua_State* lua)
-    {
-        std::wstring s = From_utf8(luaL_checklstring(lua, -1, nullptr));
-        std::vector<std::wstring> f = findAlias(s);
-        LuaPush(lua, f);
-        return 1;  /* number of results */
-    }
-#endif
-
-#if 0
-    int l_FindRegKey(lua_State* lua)
-    {
-        std::wstring s = From_utf8(luaL_checklstring(lua, -1, nullptr));
-        std::vector<std::wstring> f = findRegKey(s);
-        LuaPush(lua, f);
-        return 1;  /* number of results */
-    }
-#endif
-
     std::vector<std::wstring> findPotential(const bufstring& line, const std::vector<bufstring_view>& params, std::vector<bufstring_view>::const_iterator p, size_t len, std::size_t* i, std::wstring& msg)
     {
         std::unique_ptr<lua_State, LuaCloser> L(luaL_newstate());
         luaL_openlibs(L.get());
         SetLuaPath(L.get());
-
-        //lua_register(L.get(), "FindAlias", l_FindAlias);
-        //lua_register(L.get(), "FindRegKey", l_FindRegKey);
 
         std::vector<std::wstring> all;
         try
