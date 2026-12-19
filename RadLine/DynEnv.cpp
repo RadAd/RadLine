@@ -60,25 +60,6 @@ namespace
         return (DWORD) value.size() + 1;
     }
 
-    std::wstring GetModuleDirectory(HMODULE hModule)
-    {
-        std::wstring path(MAX_PATH, L'\0');
-        while (true)
-        {
-            const DWORD len = GetModuleFileNameW(hModule, path.data(), (DWORD) path.size());
-            if (len == 0)
-                return {};
-            if (len < path.size())
-            {
-                path.resize(len);
-                break;
-            }
-            path.resize(path.size() * 2);   // Truncated
-        }
-        const size_t sep = path.find_last_of(L"\\/");
-        return sep != std::wstring::npos ? path.substr(0, sep) : std::wstring();
-    }
-
 #if 0
     DWORD GetUserCurrentDirectory(_Out_writes_to_(nSize, return +1) LPWSTR lpBuffer, _In_ DWORD nSize)
     {
@@ -141,7 +122,7 @@ extern "C" {
         else if (_wcsicmp(lpName, L"RADLINE_LOADED") == 0)
             ret = CopyValue(L"1", lpBuffer, nSize);
         else if (_wcsicmp(lpName, L"RADLINE_DIR") == 0)
-            ret = CopyValue(GetModuleDirectory(g_hModule), lpBuffer, nSize);
+            ret = CopyValue(GetRadLineInstallFolder(), lpBuffer, nSize);    // the scripts' folder, above AMD64\ or x86\ in the package
 #if 0
         else if (_wcsicmp(lpName, L"RAWPROMPT") == 0)
         {

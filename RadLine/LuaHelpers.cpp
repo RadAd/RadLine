@@ -89,11 +89,27 @@ namespace
     }
 }
 
+// The folder of the installed scripts. The package has them at the top, shared by the AMD64\ and x86\
+// folders RadLine.dll is in; a build has them beside RadLine.dll.
+std::wstring GetRadLineInstallFolder()
+{
+    const std::wstring dll = GetModuleFolder(g_hModule);
+    if (dll.empty() || GetFileAttributesW((dll + LR"(\RadLine.lua)").c_str()) != INVALID_FILE_ATTRIBUTES)
+        return dll;
+    const size_t slash = dll.find_last_of(L"\\/");
+    if (slash == std::wstring::npos)
+        return dll;
+    const std::wstring parent = dll.substr(0, slash);
+    if (GetFileAttributesW((parent + LR"(\RadLine.lua)").c_str()) != INVALID_FILE_ATTRIBUTES)
+        return parent;
+    return dll;
+}
+
 void SetLuaPath(lua_State* lua)
 {
     lua_getglobal(lua, "package");
     {
-        const std::wstring strRadLinePath = GetModuleFolder(g_hModule);
+        const std::wstring strRadLinePath = GetRadLineInstallFolder();
 
         std::string cur_path;
 #if 0

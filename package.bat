@@ -1,5 +1,5 @@
 @echo off
-rem Packages RadLine with Package.proj, which has the details.
+rem Packages RadLine into RadLine.zip with Package.proj, which has the details.
 rem   package.bat                                x64 and Win32, Release
 rem   package.bat x64                            x64 only
 rem   package.bat x64 -p:Lua=C:\Lua\lua.exe      and run the tests first

@@ -18,16 +18,19 @@ Install
 
 Download the [zip](https://github.com/RadAd/RadLine/releases/latest) and decompress it to `%APPDATA%\Radsoft\RadLine`.
 
-Add these lines to your cmd startup script:
+Add this line to your cmd startup script:
 ```
-set RADLINEDIR=%APPDATA%\Radsoft\RadLine
-"%RADLINEDIR%\RLoadDll.exe" /d - "%RADLINEDIR%\RadLine.dll"
+call "%APPDATA%\Radsoft\RadLine\InjectRadLine.bat"
 ```
+
+The zip has the 64-bit and 32-bit builds, in the folders `AMD64` and `x86`, named as `%PROCESSOR_ARCHITECTURE%` is in each kind of cmd.
+`InjectRadLine.bat` loads the one that matches the cmd running it, so the same line works in the 32-bit cmd (`%windir%\SysWOW64\cmd.exe`) too.
+The scripts are at the top of the folder, shared by both.
 
 How it works
 ------------
 
-`RLoadDll.exe` injects `RadLine.dll` into the `cmd.exe` process.
+`InjectRadLine.bat` runs `RLoadDll.exe`, which injects `RadLine.dll` into the `cmd.exe` process.
 
 On startup `RadLine.dll` replaces the `ReadConsole` function with its own, so it sees each command line as it is read,
 and the `GetEnvironmentVariable` function, to add dynamic environment variables.
@@ -64,8 +67,8 @@ Customizing
 RadLine looks for its scripts in these folders, first match wins:
 
 1. `%LOCALAPPDATA%\RadSoft\RadLine` - your own customizations
-2. `Site` in the folder `RadLine.dll` is in - customizations for every user of the computer
-3. the folder `RadLine.dll` is in - the installed scripts
+2. `Site` in the folder RadLine is installed in - customizations for every user of the computer
+3. the folder RadLine is installed in - the installed scripts (`RadLine.dll` is in its `AMD64` and `x86` folders)
 
 When RadLine is installed where only administrators can write, such as `Program Files`, only they can change `Site`.
 Nothing is shipped in `Site`, so upgrades leave it alone.
@@ -231,7 +234,7 @@ These are worked out each time they are used:
 | `%__GITREMOTE__%` | the URL of the upstream's remote, or of `origin` |
 | `%__GITSTASH__%` | the number of stashes |
 | `%__CONSOLEWIDTH__%`, `%__CONSOLEHEIGHT__%` | the size of the console window |
-| `%RADLINE_DIR%` | the folder `RadLine.dll` is in |
+| `%RADLINE_DIR%` | the folder RadLine is installed in, with its scripts (`RadLine.dll` is in its `AMD64` or `x86` folder) |
 | `%RADLINE_LOADED%` | `1` when RadLine is loaded |
 
 The `__` variables come from the files in [Env](Env), one per topic (`git.lua` has the `__GIT` ones).
@@ -284,8 +287,8 @@ Building
 Clone with the submodules (`git clone --recursive`), then open `RadLine.sln` in Visual Studio 2026,
 or package it from the command line:
 ```
-package.bat                              x64 and Win32, Release: RadLinex64.zip and RadLineWin32.zip
-package.bat x64 -p:Lua=C:\Lua\lua.exe    x64 only, and run the tests first
+package.bat                              x64 and Win32, Release: RadLine.zip with both
+package.bat x64 -p:Lua=C:\Lua\lua.exe    only x64 in RadLine.zip, and run the tests first
 ```
 The tests need a 64-bit Lua 5.4 `lua.exe`. [tests\luahost.c](tests/luahost.c) is a small one, built against RadLine's own Lua:
 ```
@@ -294,7 +297,7 @@ cl /I Lua tests\luahost.c Lua\Binx64\Lua54.lib /Fe:lua.exe
 Put `Lua\Binx64\Lua54.dll` beside it.
 
 GitHub builds and tests every push and pull request ([build.yml](.github/workflows/build.yml)).
-Pushing a tag starting with `v` also makes a release with both zips:
+Pushing a tag starting with `v` also makes a release with `RadLine.zip`:
 ```
 git tag v261219
 git push origin v261219

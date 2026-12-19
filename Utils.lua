@@ -40,8 +40,8 @@ end
 -- The folders RadLine loads scripts from, highest priority first: each "<dir>\?.lua" entry of
 -- package.path. RadLine.dll sets these to
 --   %LOCALAPPDATA%\RadSoft\RadLine   your own scripts
---   <RadLine.dll folder>\Site        scripts for every user of this computer
---   the folder of RadLine.dll        the installed scripts
+--   <install folder>\Site           scripts for every user of this computer
+--   the install folder               the installed scripts (above RadLine.dll's AMD64\ or x86\)
 function RadLineDirs()
     local dirs, seen = {}, {}
     for pattern in package.path:gmatch("[^;]+") do
