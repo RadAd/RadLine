@@ -58,7 +58,7 @@ To take over completely, put your own `UserRadLine.lua` or `UserRadEnv.lua` in o
 - `UserRadLine.lua` needs `require "RadLine"` (for `FindPotential`), and can call `LoadScripts("Completions")` to keep the completion files.
 - `UserRadEnv.lua` needs a `GetEnvironmentVariable(name)` function, and can call `LoadScripts("Env")` to keep the `Env` files.
 
-Run the tests with `lua tests\run.lua`.
+Run the tests with `lua tests\run.lua` (add `-q` to show only failures, skips and the summary).
 
 Auto terminate batch file
 -------------------------

@@ -1,4 +1,5 @@
--- RadLine completion tests: lua tests\run.lua   (from any directory)
+-- RadLine completion tests: lua tests\run.lua [-q]   (from any directory)
+--   -q  print only failures, skips and the summary, not each passing case
 --
 -- Loads the real RadLine scripts and lrwin32.dll and runs FindPotential, as a Tab press would,
 -- against this machine: PATH, files, registry, services, processes. A throwaway git repository
@@ -9,6 +10,7 @@
 --   once   each of these is in the result exactly once (no duplicates)
 --   empty  the result is empty                      i      the returned replace position
 
+local quiet = arg[1] == "-q"
 local dir = (arg[0]:gsub("/", "\\"):match("^(.*)\\tests\\[^\\]*$")) or "."
 package.cpath = dir .. "\\?.dll;" .. package.cpath
 -- The same path RadLine.dll sets (SetLuaPath): a bare "?" entry before "?.lua"
@@ -212,7 +214,9 @@ for _, c in ipairs(cases) do
         end
     end
     if ok then pass = pass + 1 else fail = fail + 1 end
-    print((ok and "ok    " or "FAIL  ") .. label .. (ok and "" or ("   " .. tostring(why))))
+    if not (ok and quiet) then
+        print((ok and "ok    " or "FAIL  ") .. label .. (ok and "" or ("   " .. tostring(why))))
+    end
     ::continue::
 end
 

@@ -5,11 +5,13 @@
     msbuild Package.proj -p:Platforms=x64 -p:Lua=<lua.exe>  x64 only, and run the tests first
   or package.bat, which finds MSBuild.
 
-  For each platform it rebuilds the solution, so the output folder has nothing left over from
-  earlier builds. The output folder is the installed layout (RadLine.vcxproj copies the scripts,
-  Completions and Lua beside RadLine.dll), so the package is that folder without the build-only
-  files, staged in Bin\Package\<Platform><Configuration>\ - where an installer should take its
-  files from - and zipped.
+  For each platform it builds the solution and takes a fixed list of files: the binaries from the
+  output folder, the scripts and Completions from the source tree (the same files RadLine.vcxproj
+  copies beside RadLine.dll). Nothing else in the output folder is packaged, so files left over
+  from earlier builds don't ship. If Lua is given the files are tested in Bin\PackageTest\ first.
+  Only when that passes are they staged in Bin\Package\<Platform><Configuration>\ - where an
+  installer should take its files from - and zipped. The old stage and zip are deleted at the
+  start, so a failed run leaves neither behind.
 
   Properties:
     Configuration  Release (default) or Debug. Not Release adds it to the zip name.
@@ -44,28 +46,30 @@
       <SolutionPlatform Condition="'$(PackagePlatform)' == 'Win32'">x86</SolutionPlatform>
       <BinDir>$(RootDir)Bin\$(PackagePlatform)$(Configuration)\</BinDir>
       <StageDir>$(RootDir)Bin\Package\$(PackagePlatform)$(Configuration)\</StageDir>
+      <TestDir>$(RootDir)Bin\PackageTest\$(PackagePlatform)$(Configuration)\</TestDir>
       <ZipName>RadLine$(PackagePlatform)</ZipName>
       <ZipName Condition="'$(Configuration)' != 'Release'">$(ZipName)$(Configuration)</ZipName>
       <ZipFile>$(RootDir)$(ZipName).zip</ZipFile>
     </PropertyGroup>
 
+    <!-- First, so a build or test failure doesn't leave the last run's package looking current -->
+    <RemoveDir Directories="$(StageDir)" />
+    <Delete Files="$(ZipFile)" />
+
     <MSBuild Projects="$(RootDir)RadLine.sln" Targets="$(BuildTarget)"
              Properties="Configuration=$(Configuration);Platform=$(SolutionPlatform)" />
 
-    <!-- Globbed after the build: the files the build put beside RadLine.dll, without .pdb, .lib and .exp -->
+    <!-- Listed, not globbed from the output folder, which can hold files from earlier builds -->
     <ItemGroup>
-      <_PackageFile Include="$(BinDir)*.dll;$(BinDir)*.exe;$(BinDir)*.lua;$(RootDir)README.md" />
-      <_PackageCompletion Include="$(BinDir)Completions\**\*.lua" />
+      <_PackageFile Include="$(BinDir)RadLine.dll;$(BinDir)RLoadDll.exe;$(BinDir)Lua54.dll;$(BinDir)lrwin32.dll" />
+      <_PackageFile Include="$(RootDir)RadLine.lua;$(RootDir)UserRadLine.lua;$(RootDir)UserRadEnv.lua;$(RootDir)Utils.lua;$(RootDir)README.md" />
+      <_PackageCompletion Include="$(RootDir)Completions\**\*.lua" />
     </ItemGroup>
-    <Error Condition="!Exists('$(BinDir)RadLine.dll') or !Exists('$(BinDir)RLoadDll.exe') or !Exists('$(BinDir)Lua54.dll') or !Exists('$(BinDir)lrwin32.dll') or !Exists('$(BinDir)UserRadLine.lua') or '@(_PackageCompletion)' == ''"
-           Text="$(BinDir) is missing files the package needs" />
+    <Error Condition="!Exists('%(_PackageFile.FullPath)')" Text="Missing a file the package needs: %(_PackageFile.FullPath)" />
+    <Error Condition="'@(_PackageCompletion)' == ''" Text="No completion scripts in $(RootDir)Completions" />
 
-    <RemoveDir Directories="$(StageDir)" />
-    <Copy SourceFiles="@(_PackageFile)" DestinationFolder="$(StageDir)" />
-    <Copy SourceFiles="@(_PackageCompletion)" DestinationFolder="$(StageDir)Completions\%(RecursiveDir)" />
-
-    <!-- Tests: tests\run.lua finds the scripts in the folder above tests\, so run a copy of it in
-         the staging folder. A failure stops here, before the zip. -->
+    <!-- Tests: tests\run.lua finds the scripts in the folder above tests\, so run a copy of it
+         beside a copy of the package. A failure stops here, before anything is staged. -->
     <PropertyGroup>
       <RunTests>false</RunTests>
       <RunTests Condition="'$(Lua)' != '' and '$(PackagePlatform)' == 'x64'">true</RunTests>
@@ -75,19 +79,22 @@
     <ItemGroup Condition="$(RunTests)">
       <_PackageTest Include="$(RootDir)tests\**\*" />
     </ItemGroup>
-    <Copy Condition="$(RunTests)" SourceFiles="@(_PackageTest)" DestinationFolder="$(StageDir)tests\%(RecursiveDir)" />
-    <Exec Condition="$(RunTests)" Command="&quot;$(Lua)&quot; &quot;$(StageDir)tests\run.lua&quot;"
-          EnvironmentVariables="LUA_CPATH=$(StageDir)?.dll"
-          ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
-      <Output TaskParameter="ConsoleOutput" ItemName="_TestOutput" />
+    <RemoveDir Condition="$(RunTests)" Directories="$(TestDir)" />
+    <Copy Condition="$(RunTests)" SourceFiles="@(_PackageFile)" DestinationFolder="$(TestDir)" />
+    <Copy Condition="$(RunTests)" SourceFiles="@(_PackageCompletion)" DestinationFolder="$(TestDir)Completions\%(RecursiveDir)" />
+    <Copy Condition="$(RunTests)" SourceFiles="@(_PackageTest)" DestinationFolder="$(TestDir)tests\%(RecursiveDir)" />
+    <!-- -q: only failures, skips and the summary. Shown as the script prints them: MSBuild
+         doesn't parse the lines, so any text in them is safe. -->
+    <Exec Condition="$(RunTests)" Command="&quot;$(Lua)&quot; &quot;$(TestDir)tests\run.lua&quot; -q"
+          EnvironmentVariables="LUA_CPATH=$(TestDir)?.dll"
+          StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_TestExitCode" />
     </Exec>
-    <!-- Show the failures, skips and the summary, not every passing case -->
-    <Message Importance="high" Condition="$(RunTests) and !$([System.String]::Copy('%(_TestOutput.Identity)').StartsWith('ok '))"
-             Text="%(_TestOutput.Identity)" />
-    <RemoveDir Condition="$(RunTests)" Directories="$(StageDir)tests" />
+    <RemoveDir Condition="$(RunTests)" Directories="$(TestDir)" />
     <Error Condition="$(RunTests) and '$(_TestExitCode)' != '0'" Text="Tests failed for $(PackagePlatform)" />
 
+    <Copy SourceFiles="@(_PackageFile)" DestinationFolder="$(StageDir)" />
+    <Copy SourceFiles="@(_PackageCompletion)" DestinationFolder="$(StageDir)Completions\%(RecursiveDir)" />
     <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ZipFile)" Overwrite="true" />
     <Message Importance="high" Text="Created $(ZipFile)" />
   </Target>
