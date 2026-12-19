@@ -110,6 +110,27 @@ local cases = {
         end
         return true
     end },
+    { name = "%{lua}% is the value of the Lua code", check = function()
+        local cases = {
+            { "{1 + 2}", "3" },
+            { "{string.rep(\"ab\", 2)}", "abab" },
+            { "{local t = {1, 2, 3} return #t}", "3" },                -- statements
+            { "{luatest_n = (luatest_n or 0) + 1 return luatest_n}", "1" },
+            { "{luatest_n = (luatest_n or 0) + 1 return luatest_n}", "2" },   -- kept between uses
+            { "{nil}", nil }, { "{false}", nil },                       -- unset
+            { "{nil}??d", "d" }, { "{\"x??y\"}??d", "x??y" },           -- default
+        }
+        for _, c in ipairs(cases) do
+            local got = GetEnvironmentVariable(c[1])
+            if got ~= c[2] then return false, c[1] .. ": got " .. tostring(got) .. ", want " .. tostring(c[2]) end
+        end
+        if luatest_n ~= nil then return false, "the code's globals changed RadLine's" end
+        local ok, err = pcall(GetEnvironmentVariable, "{1 +}")
+        if ok or not tostring(err):find("{1 +}", 1, true) then return false, "syntax error: " .. tostring(err) end
+        ok, err = pcall(GetEnvironmentVariable, "{error(\"boom\")}")
+        if ok or not tostring(err):find("boom", 1, true) then return false, "runtime error: " .. tostring(err) end
+        return true
+    end },
     { name = "a user file can replace FindPotential and GetEnvironmentVariable", check = function()
         -- From the first call: RadLine.dll uses a new Lua state for every Tab, so run another lua
         local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-override"

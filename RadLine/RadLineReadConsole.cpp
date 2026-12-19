@@ -71,8 +71,8 @@ namespace
                     std::wstring value;
                     if (!name.empty())
                         value = GetEnv(name.c_str(), true);
-                    if (value.empty() && name.size() >= 2 && name.front() == L'[' && name.back() == L']')
-                        return false;   // %[cmd]% runs a command, don't run it twice
+                    if (value.empty() && name.size() >= 2 && ((name.front() == L'[' && name.back() == L']') || (name.front() == L'{' && name.back() == L'}')))
+                        return false;   // %[cmd]% runs a command and %{lua}% Lua code, don't run them twice
                     // RadLine dynamic variables (RADLINE_DIR, Lua variables) - cmd will expand these through the hook
                     if (value.empty() && !name.empty())
                         value = GetEnv(name.c_str());

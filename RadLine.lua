@@ -49,6 +49,8 @@ local function SplitDefault(name)
     local n, default
     if name:beginswith('[') then
         n, default = name:match("^(%b[])%?%?(.*)$")
+    elseif name:beginswith('{') then
+        n, default = name:match("^(%b{})%?%?(.*)$")
     else
         n, default = name:match("^(.-)%?%?(.*)$")
     end
@@ -57,9 +59,33 @@ local function SplitDefault(name)
     end
 end
 
+-- The globals of %{lua}% code. Reads fall through to RadLine's globals, and what the code sets is
+-- kept here, so it lasts from one use to the next without changing anything RadLine uses.
+local lua_globals = setmetatable({}, { __index = _G })
+
+-- Runs the Lua code of %{lua}%: an expression, or statements that return the value.
+-- Returns the value as a string, or nil (unset) when it is nil or false.
+local function RunLua(code)
+    local chunkname = "=%{" .. code .. "}%"     -- errors start with it, eg %{1 +}%:1: ...
+    local f, err = load("return " .. code, chunkname, "t", lua_globals)
+    if f == nil then
+        -- Not an expression: statements. When neither, report it as an expression, the usual case
+        f = load(code, chunkname, "t", lua_globals)
+    end
+    if f == nil then
+        error(err, 0)
+    end
+    local v = f()
+    if v == nil or v == false then
+        return nil
+    end
+    return tostring(v)
+end
+
 -- Called by RadLine.dll for every environment variable cmd reads:
 --   %name??default%  the value of name, or default when that is unset or empty
 --   %[command]%      the output of the command, its lines joined by ;
+--   %{lua}%          the value of the Lua code
 --   a name in env    its value
 --   anything else    the real environment variable
 function GetEnvironmentVariable(name)
@@ -78,6 +104,8 @@ function GetEnvironmentVariable(name)
         o = o:gsub('\r?\n', ';')      -- CRLF or LF is one separator
         o = o:gsub('\r', ';')         -- lone CR (old Mac style)
         return o
+    elseif name:beginswith('{') and name:endswith('}') then
+        return RunLua(name:sub(2, -2))
     else
         local e = env[name:upper()]
         if e == nil then

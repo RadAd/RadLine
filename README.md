@@ -207,6 +207,7 @@ These are worked out each time they are used:
 | Variable | Value |
 |----------|-------|
 | `%[command]%` | the output of the command, with its lines joined by `;`. For example `%[git rev-parse --short HEAD]%` |
+| `%{lua}%` | the value of the [Lua code](#lua-code). For example `%{1024 * 1024}%` |
 | `%__PID__%` | the process id of the cmd process |
 | `%__TICK__%` | milliseconds since Windows started |
 | `%__CPI__%`, `%__CPO__%` | the console's input and output code pages |
@@ -220,6 +221,24 @@ These are worked out each time they are used:
 The `__` variables come from the files in [Env](Env), one per topic (`git.lua` has `__GITROOT__` and `__GITBRANCH__`).
 Add, change or turn them off as shown in [Customizing](#customizing).
 
+### Lua code
+
+`%{lua}%` is the value of the Lua code: an expression, or statements that `return` it.
+```
+echo %{string.rep("-", 40)}%
+echo Run %{n = (n or 0) + 1 return n}%
+echo %{os.getenv("NUMBER_OF_PROCESSORS") * 2}%
+```
+- What the code sets lasts for the life of the cmd, so the second line counts up each time it runs.
+  It can read RadLine's own globals, such as `env`, but not change them.
+- `nil` or `false` leaves the variable unset, so a [default](#default-values) can follow: `%{x}??none%`.
+- An error is shown, and the variable is left unset.
+- The code can't contain `%`, which ends the variable, or `:`, after which cmd doesn't pass the rest on.
+  So use `string.upper(s)`, not `s:upper()`. For more than a line, add a variable in an `Env` file instead (see [Customizing](#customizing)).
+- When the variable is left unset at the prompt, cmd leaves its text in the line, so a `<`, `>`, `|` or `&` in the code acts as an operator:
+  `%{x > 1}%` would write to a file named `1`.
+- Not with delayed expansion (`!{lua}!`): cmd doesn't ask RadLine for those.
+
 ### Default values
 
 `%NAME??default%` is the value of `NAME`, or `default` when `NAME` is unset or empty:
@@ -227,7 +246,7 @@ Add, change or turn them off as shown in [Customizing](#customizing).
 echo Building %CONFIG??Release%
 set OUT=%OUTDIR??C:\build%
 ```
-- It works for any variable: `%__GITBRANCH__??none%`, `%[git describe]??untagged%`.
+- It works for any variable: `%__GITBRANCH__??none%`, `%[git describe]??untagged%`, `%{x}??none%`.
 - The default is used as it is, it isn't expanded: `%A??%B%%` doesn't work.
 - Escape `&`, `|`, `<` and `>` in the default with `^`, as in any variable's value: `%TITLE??Tom ^& Jerry%`.
 - Not with delayed expansion (`!NAME??default!`) or for batch file arguments (`%1`): cmd doesn't ask RadLine for those.
