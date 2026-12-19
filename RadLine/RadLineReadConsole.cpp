@@ -519,8 +519,10 @@ extern "C" {
 
             if (enabled == 2)
             {
-                // Syntax highlighting in RadReadConsole, unless RADLINE_HIGHLIGHT=0
-                const bool highlight = GetEnvironmentInt(L"RADLINE_HIGHLIGHT", 1) != 0;
+                // Syntax highlighting in RadReadConsole, unless RADLINE_HIGHLIGHT=0.
+                // Not for "set /p" (nNumberOfCharsToRead == 1023) or a "More? " line: they aren't commands
+                const bool highlight = GetEnvironmentInt(L"RADLINE_HIGHLIGHT", 1) != 0
+                    && nNumberOfCharsToRead != 1023 && !ismore;
                 RadSetHighlight(highlight ? HighlightCommandLine : nullptr);
                 ResetHighlightCache();  // PATH or the current folder may have changed since the last line
             }

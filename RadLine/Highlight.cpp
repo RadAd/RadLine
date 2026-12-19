@@ -19,7 +19,7 @@ namespace
     const WORD ColorVariable = FOREGROUND_RED | FOREGROUND_BLUE | FOREGROUND_INTENSITY;     // %VAR% !VAR! %1 %~dp0 %%i
     const WORD ColorOperator = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY;    // & && | || > >> < 2>&1 ( ) @ ^
     const WORD ColorComment  = FOREGROUND_INTENSITY;                                        // rem ...  :: ...
-    const WORD ColorOption   = FOREGROUND_BLUE | FOREGROUND_INTENSITY;                      // /b -v --name /out: -name=
+    const WORD ColorOption   = FOREGROUND_GREEN | FOREGROUND_BLUE;                          // /b -v --name /out: -name= (dark cyan: bright blue is hard to read on black)
     const WORD ColorPath     = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY; // an existing file or folder
 
     const wchar_t* const Builtins[] = {
@@ -149,6 +149,30 @@ namespace
         return GetConsoleAliasW(source.data(), target, sizeof(target), exe) != 0;
     }
 
+    // A path on another computer: \\server\share or //server/share, or on a mapped network drive
+    // (a relative path is on the current folder's drive). Checking whether a file is there can
+    // take seconds when the server doesn't answer, too long to do as each key is typed.
+    bool IsNetworkPath(const std::wstring& path)
+    {
+        const auto IsSlash = [](wchar_t c) { return c == L'\\' || c == L'/'; };
+        if (path.size() >= 2 && IsSlash(path[0]) && IsSlash(path[1]))
+            return true;
+        wchar_t root[] = L"?:\\";
+        if (path.size() >= 2 && std::iswalpha(path[0]) && path[1] == L':')
+            root[0] = path[0];
+        else
+        {
+            wchar_t current[MAX_PATH];
+            const DWORD len = GetCurrentDirectoryW(ARRAYSIZE(current), current);
+            if (len == 0 || len >= ARRAYSIZE(current))
+                return true;    // can't tell, so don't risk it
+            if (len >= 2 && IsSlash(current[0]) && IsSlash(current[1]))
+                return true;
+            root[0] = current[0];
+        }
+        return GetDriveTypeW(root) == DRIVE_REMOTE;
+    }
+
     WORD LookUpCommand(const std::wstring& name, const std::wstring& lower)
     {
         if (IsBuiltin(lower))
@@ -160,9 +184,19 @@ namespace
 
         LoadSearch();
         if (name.find_first_of(L"\\/:") != std::wstring::npos)  // a path: not searched for
+        {
+            if (IsNetworkPath(name))
+                return 0;   // not checked: left uncoloured
             return FindCommandFile(name) ? ColorCommand : ColorMissing;
+        }
+        bool skipped = false;
         for (const std::wstring& folder : g_cache.folders)
         {
+            if (IsNetworkPath(folder))
+            {
+                skipped = true;
+                continue;
+            }
             std::wstring path = folder;
             if (path.back() != L'\\' && path.back() != L'/')
                 path += L'\\';
@@ -170,7 +204,8 @@ namespace
             if (FindCommandFile(path))
                 return ColorCommand;
         }
-        return ColorMissing;
+        // Not missing for sure when it could be in a network folder that wasn't checked
+        return skipped ? 0 : ColorMissing;
     }
 
     WORD ClassifyCommand(std::wstring name)
@@ -208,7 +243,7 @@ namespace
         const std::wstring path = ExpandVariables(word);
         if (path.empty() || path.size() >= MAX_PATH)
             return false;
-        if (path.compare(0, 2, L"\\\\") == 0)   // a network path could take a long time to answer
+        if (IsNetworkPath(path))
             return false;
         const std::wstring lower = ToLower(path);
         const auto it = g_cache.paths.find(lower);
@@ -350,7 +385,8 @@ namespace
         // value, else maybe a path. word is s[b..e) without quotes and ^
         void PaintWord(DWORD b, const DWORD e, const std::wstring& word)
         {
-            if (s[b] == L'/' || s[b] == L'-')
+            const bool network = e - b >= 2 && s[b] == L'/' && s[b + 1] == L'/';    // //server/share
+            if ((s[b] == L'/' || s[b] == L'-') && !network)
             {
                 DWORD k = b + 1;
                 while (k < e && s[k] != L':' && s[k] != L'=' && s[k] != L'"' && s[k] != L'%' && s[k] != L'!')

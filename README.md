@@ -72,16 +72,18 @@ set RADLINE=2
 | Colour | What |
 |--------|------|
 | Green | a command that was found: a program or script in the current folder, on `PATH`, or the path typed |
-| Red | a command that wasn't found |
+| Red | a command that wasn't found (left uncoloured when it could be in a network folder on `PATH`, which isn't checked) |
 | Cyan | an internal command (`dir`, `cd`, `echo` ...), a doskey alias, a keyword (`if` ... `else`, `for` ... `do`) or a `:label` |
-| Blue | an option: `/b`, `-v`, `--name`, and `/out:` `--name=` before a value |
-| White | an existing file or folder, or a wildcard that matches one, relative to the current folder (network paths aren't checked) |
+| Dark cyan | an option: `/b`, `-v`, `--name`, and `/out:` `--name=` before a value |
+| White | an existing file or folder, or a wildcard that matches one, relative to the current folder |
 | Dark yellow | a "quoted string" |
 | Magenta | a variable: `%NAME%`, `!NAME!`, `%1`, `%~dp0`, `%%i` |
 | Yellow | an operator: `&` `&&` `\|` `\|\|` `>` `>>` `<` `2>&1` `(` `)` `@` `^` |
 | Grey | a comment: `rem ...`, `:: ...` |
 
 The background colour is kept. To turn it off: `set RADLINE_HIGHLIGHT=0`.
+Text typed for `set /p` or at a `More?` prompt isn't coloured.
+Network paths (`\\server\share`, `//server/share` and mapped network drives) aren't checked, as a server that doesn't answer would stop the typing: commands and files there are left uncoloured.
 The default editor (`RADLINE=1`) isn't coloured: there cmd itself echoes the keys, so RadLine doesn't see them as they are typed.
 
 Auto terminate batch file
