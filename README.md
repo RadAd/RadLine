@@ -219,12 +219,22 @@ These are worked out each time they are used:
 | `%__CPI__%`, `%__CPO__%` | the console's input and output code pages |
 | `%__USERCD__%` | the current folder, with `%USERPROFILE%` shown as `~` |
 | `%__GITROOT__%` | the root folder of the git repository the current folder is in |
-| `%__GITBRANCH__%` | the current git branch, or the commit when it is detached |
+| `%__GITREPO__%` | the name of that folder |
+| `%__GITDIR__%` | its git folder, usually `%__GITROOT__%\.git` |
+| `%__GITBRANCH__%` | the current git branch, or the commit when it is detached (the branch being rebased during a rebase) |
+| `%__GITCOMMIT__%` | the short commit of `HEAD` |
+| `%__GITSTATE__%` | what is in progress: `REBASING`, `AM`, `MERGING`, `CHERRY-PICKING`, `REVERTING` or `BISECTING` |
+| `%__GITUPSTREAM__%` | the branch's upstream, such as `origin/main` |
+| `%__GITREMOTE__%` | the URL of the upstream's remote, or of `origin` |
+| `%__GITSTASH__%` | the number of stashes |
 | `%__CONSOLEWIDTH__%`, `%__CONSOLEHEIGHT__%` | the size of the console window |
 | `%RADLINE_DIR%` | the folder `RadLine.dll` is in |
 | `%RADLINE_LOADED%` | `1` when RadLine is loaded |
 
-The `__` variables come from the files in [Env](Env), one per topic (`git.lua` has `__GITROOT__` and `__GITBRANCH__`).
+The `__` variables come from the files in [Env](Env), one per topic (`git.lua` has the `__GIT` ones).
+The git ones are read from the files in `.git`, without running git, so they are quick.
+They are empty when they don't apply, such as outside a repository or with no stashes, so give them a [default](#default-values) where that matters: `%__GITSTATE__??clean%`.
+Your own `Env` files can call `GitInfo(folder)` for the same information about any folder.
 Add, change or turn them off as shown in [Customizing](#customizing).
 
 ### Lua code

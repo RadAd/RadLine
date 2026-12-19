@@ -53,7 +53,8 @@ local cases = {
     end },
     { name = "env files add the dynamic variables", check = function()
         for _, name in ipairs({ "__PID__", "__TICK__", "__CPI__", "__CPO__", "__USERCD__",
-                                "__GITROOT__", "__GITBRANCH__", "__CONSOLEWIDTH__", "__CONSOLEHEIGHT__" }) do
+                                "__GITROOT__", "__GITREPO__", "__GITDIR__", "__GITBRANCH__", "__GITCOMMIT__", "__GITSTATE__",
+                                "__GITUPSTREAM__", "__GITREMOTE__", "__GITSTASH__", "__CONSOLEWIDTH__", "__CONSOLEHEIGHT__" }) do
             if env[name] == nil then return false, name .. " missing" end
         end
         local pid = GetEnvironmentVariable("__pid__")   -- any case
@@ -91,6 +92,60 @@ local cases = {
         if not from["git.lua"] or in_user("git.lua") then return false, "installed git.lua not loaded" end
         if env.__MINE__ ~= "x" then return false, "Env\\mine.lua not loaded" end
         return true
+    end },
+    { name = "GitInfo reads the repository from its files", check = function()
+        if not have_git then return true end
+        local r = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-gitenv"
+        local wt = r .. "-wt"
+        sh('rmdir /s /q "' .. r .. '"'); sh('rmdir /s /q "' .. wt .. '"')
+        sh('git init -q -b main "' .. r .. '"')
+        local g = 'git -C "' .. r .. '" -c user.name=t -c user.email=t@t '
+        local function out(cmd) local h = io.popen(cmd .. " 2>NUL"); local s = h:read("a"); h:close(); return s:match("%S+") end
+        sh(g .. "commit -q --allow-empty -m one")
+        sh(g .. "remote add origin https://example.invalid/x.git")
+        sh(g .. "config branch.main.remote origin")
+        sh(g .. "config branch.main.merge refs/heads/main")
+        local f = assert(io.open(r .. "\\a.txt", "w")); f:write("a"); f:close()
+        sh(g .. "add a.txt"); sh(g .. "commit -q -m two")
+        f = assert(io.open(r .. "\\a.txt", "w")); f:write("b"); f:close()
+        sh(g .. "stash -q")
+        sh('mkdir "' .. r .. '\\sub"')
+        local sha = out(g .. "rev-parse --short=7 HEAD")
+
+        local function check(info, want, label)
+            if not info then return false, label .. ": no GitInfo" end
+            for k, v in pairs(want) do
+                if info[k] ~= v then return false, label .. ": " .. k .. " is " .. tostring(info[k]) .. ", want " .. tostring(v) end
+            end
+            return true
+        end
+        local ok, why = check(GitInfo(r .. "\\sub"), { root = r, name = "radline-test-gitenv", gitdir = r .. "\\.git",
+            branch = "main", commit = sha, state = nil, upstream = "origin/main",
+            remote = "https://example.invalid/x.git", stash = 1 }, "loose refs")
+        if ok then
+            sh(g .. "pack-refs --all")
+            ok, why = check(GitInfo(r), { commit = sha }, "packed refs")
+        end
+        if ok then
+            f = assert(io.open(r .. "\\.git\\MERGE_HEAD", "w")); f:write(sha); f:close()
+            ok, why = check(GitInfo(r), { state = "MERGING" }, "merging")
+            os.remove(r .. "\\.git\\MERGE_HEAD")
+        end
+        if ok then
+            sh(g .. "checkout -q --detach")
+            ok, why = check(GitInfo(r), { branch = sha, commit = sha, upstream = nil }, "detached")
+            sh(g .. "checkout -q main")
+        end
+        if ok then
+            sh(g .. 'worktree add -q -b other "' .. wt .. '"')
+            local info = GitInfo(wt)
+            ok, why = check(info, { root = wt, branch = "other", commit = sha, upstream = nil,
+                remote = "https://example.invalid/x.git", stash = 1 }, "worktree")
+            if ok and not info.gitdir:find("worktrees", 1, true) then ok, why = false, "worktree gitdir is " .. info.gitdir end
+        end
+        if ok and GitInfo("C:\\") ~= nil then ok, why = false, "GitInfo outside a repository" end
+        sh('rmdir /s /q "' .. r .. '"'); sh('rmdir /s /q "' .. wt .. '"')
+        return ok, why
     end },
     { name = "%name??default% is the default only when name is unset or empty", check = function()
         local saved = OrigGetEnvironmentVariable
