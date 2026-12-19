@@ -31,6 +31,18 @@
     <Filter Include="Scripts">
       <UniqueIdentifier>{c6879d98-f0c9-451c-b6dd-dd36f8c1922c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Scripts\Completions">
+      <UniqueIdentifier>{33ca978a-44dc-4d3a-bd6f-5be1edde3eec}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Scripts\Completions\lib">
+      <UniqueIdentifier>{92c6625f-b134-4bad-8eb5-40e02fedfb74}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Scripts\Env">
+      <UniqueIdentifier>{b3c5e643-046a-411c-8214-1b062d47f5d9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Scripts\tests">
+      <UniqueIdentifier>{5eb9be1f-e032-4087-9ff0-9d5c88de65da}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <CopyFileToFolders Include="..\RadLine.lua">
@@ -39,5 +51,76 @@
     <CopyFileToFolders Include="..\Utils.lua">
       <Filter>Scripts</Filter>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\bat.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\git.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\gsudo.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\less.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\net.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\ping.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\reg.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\regsvr32.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\rg.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\sc.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\scoop.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\set.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\start.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\taskkill.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\where.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\winget.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\wsl.lua">
+      <Filter>Scripts\Completions</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\lib\services.lua">
+      <Filter>Scripts\Completions\lib</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\console.lua">
+      <Filter>Scripts\Env</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\git.lua">
+      <Filter>Scripts\Env</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\process.lua">
+      <Filter>Scripts\Env</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\usercd.lua">
+      <Filter>Scripts\Env</Filter>
+    </CopyFileToFolders>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\tests\run.lua">
+      <Filter>Scripts\tests</Filter>
+    </None>
   </ItemGroup>
 </Project>

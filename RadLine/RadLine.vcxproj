@@ -231,12 +231,92 @@
     </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
-    <CopyFileToFolders Include="..\Completions\**\*.lua">
-      <DestinationFolders>$(OutDir)Completions\%(RecursiveDir)</DestinationFolders>
+    <CopyFileToFolders Include="..\Completions\bat.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
       <FileType>Document</FileType>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\Env\**\*.lua">
-      <DestinationFolders>$(OutDir)Env\%(RecursiveDir)</DestinationFolders>
+    <CopyFileToFolders Include="..\Completions\git.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\gsudo.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\less.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\net.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\ping.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\reg.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\regsvr32.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\rg.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\sc.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\scoop.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\set.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\start.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\taskkill.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\where.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\winget.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\wsl.lua">
+      <DestinationFolders>$(OutDir)Completions</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Completions\lib\services.lua">
+      <DestinationFolders>$(OutDir)Completions\lib</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\console.lua">
+      <DestinationFolders>$(OutDir)Env</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\git.lua">
+      <DestinationFolders>$(OutDir)Env</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\process.lua">
+      <DestinationFolders>$(OutDir)Env</DestinationFolders>
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\Env\usercd.lua">
+      <DestinationFolders>$(OutDir)Env</DestinationFolders>
       <FileType>Document</FileType>
     </CopyFileToFolders>
   </ItemGroup>
@@ -251,6 +331,10 @@
       <DeploymentContent Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</DeploymentContent>
       <FileType>Document</FileType>
     </CopyFileToFolders>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shown in the solution only: run with lua tests\run.lua -->
+    <None Include="..\tests\run.lua" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <PropertyGroup Label="Debugging">
