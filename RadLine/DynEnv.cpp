@@ -5,6 +5,8 @@
 #include <wchar.h>
 #include <shlwapi.h>
 #include <memory>
+#include <mutex>
+#include <chrono>
 
 typedef decltype(&GetEnvironmentVariableW) FuncGetEnvironmentVariableW;
 
@@ -77,9 +79,10 @@ namespace
 #endif
 }
 
-extern "C" {
-    __declspec(dllexport)
-    DWORD WINAPI RadGetEnvironmentVariableW(
+namespace
+{
+    // RadGetEnvironmentVariableW with g_luaMutex held
+    DWORD GetEnvironmentVariableLocked(
         _In_opt_ LPCWSTR lpName,
         _Out_writes_to_opt_(nSize, return +1) LPWSTR lpBuffer,
         _In_ DWORD nSize
@@ -234,4 +237,27 @@ extern "C" {
         }
         return ret;
     }
-};
+
+    // The Lua state and the retry cache are used by one thread at a time. Not only cmd's thread calls this:
+    // RadLine's own PipeThread does (setting up its pipe looks up _CLUSTER_NETWORK_NAME_), at the same time
+    // as cmd's first lookup, and two threads loading the scripts into one Lua state corrupt the heap.
+    // Recursive: the scripts call GetEnvironmentVariableW on the same thread.
+    std::recursive_timed_mutex g_luaMutex;
+}
+
+extern "C" {
+    __declspec(dllexport)
+    DWORD WINAPI RadGetEnvironmentVariableW(
+        _In_opt_ LPCWSTR lpName,
+        _Out_writes_to_opt_(nSize, return +1) LPWSTR lpBuffer,
+        _In_ DWORD nSize
+    )
+    {
+        // Waiting without a limit could deadlock: a thread holding the loader lock (in a DllMain) calling this
+        // while the thread with g_luaMutex loads a dll (Lua's require). Then this thread gets the plain value.
+        std::unique_lock<std::recursive_timed_mutex> lock(g_luaMutex, std::defer_lock);
+        if (!lock.try_lock_for(std::chrono::seconds(2)))
+            return pOrigGetEnvironmentVariableW(lpName, lpBuffer, nSize);
+        return GetEnvironmentVariableLocked(lpName, lpBuffer, nSize);
+    }
+}
