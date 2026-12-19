@@ -1,0 +1,81 @@
+# Builds and tests RadLine on every push and pull request, and makes a GitHub release
+# when a version tag is pushed:
+#   git tag v261219 && git push origin v261219     (the date, as for earlier releases)
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Find Visual Studio
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the C++ tools" }
+          "VS=$vs" >> $env:GITHUB_ENV
+          # The projects use Visual Studio 2026's v145 toolset. Use the newest one this runner has
+          # if it doesn't have that yet.
+          $toolsets = @(Get-ChildItem "$vs\MSBuild\Microsoft\VC\*\Platforms\x64\PlatformToolsets\*" -Directory |
+              ForEach-Object Name | Where-Object { $_ -match '^v14\d$' } | Sort-Object -Descending -Unique)
+          "Toolsets: $($toolsets -join ', ')"
+          if ($toolsets -notcontains 'v145') {
+              if (-not $toolsets) { throw "No v14x C++ toolset" }
+              "::warning::v145 isn't installed, building with $($toolsets[0])"
+              "TOOLSET_ARG=-p:PlatformToolset=$($toolsets[0])" >> $env:GITHUB_ENV
+          }
+
+      - name: Build the Lua for the tests
+        shell: cmd
+        run: |
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir Bin\TestLua
+          cl /nologo /O2 /W4 /I Lua tests\luahost.c Lua\Binx64\Lua54.lib /Fe:Bin\TestLua\lua.exe /Fo:Bin\TestLua\ || exit /b 1
+          copy Lua\Binx64\Lua54.dll Bin\TestLua\
+
+      - name: Build, test and package
+        shell: cmd
+        run: call .\package.bat -p:Lua=%GITHUB_WORKSPACE%\Bin\TestLua\lua.exe %TOOLSET_ARG%
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadLine
+          path: |
+            RadLinex64.zip
+            RadLineWin32.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: RadLine
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" RadLinex64.zip RadLineWin32.zip --title "${{ github.ref_name }}" --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

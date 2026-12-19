@@ -3,10 +3,15 @@ RadLine
 
 Improved command line completion for cmd.exe
 
-![Windows](https://img.shields.io/badge/platform-Windows-blue.svg)
-[![Releases](https://img.shields.io/github/release/RadAd/RadLine.svg)](https://github.com/RadAd/RadLine/releases/latest)
-[![commits-since](https://img.shields.io/github/commits-since/RadAd/RadLine/latest.svg)](https://github.com/RadAd/RadLine/commits/master)
-[![Build](https://img.shields.io/appveyor/ci/RadAd/RadLine.svg)](https://ci.appveyor.com/project/RadAd/RadLine)
+[![Build](https://github.com/RadAd/RadLine/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/RadAd/RadLine/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/RadAd/RadLine)](https://github.com/RadAd/RadLine/releases/latest)
+![GitHub Downloads](https://img.shields.io/github/downloads/RadAd/RadLine/total)
+[![GitHub Commits Since Latest](https://img.shields.io/github/commits-since/RadAd/RadLine/latest)](https://github.com/RadAd/RadLine/commits/master)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)
+![Architectures](https://img.shields.io/badge/arch-x64%20%7C%20x86-2F5C8F)
+[![Visual Studio 2026](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)](#building)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
+![Lua 5.4](https://img.shields.io/badge/Lua-5.4-000080?logo=lua&logoColor=white)
 
 Install
 -------
@@ -259,6 +264,28 @@ set OUT=%OUTDIR??C:\build%
 - Escape `&`, `|`, `<` and `>` in the default with `^`, as in any variable's value: `%TITLE??Tom ^& Jerry%`.
 - Not with delayed expansion (`!NAME??default!`) or for batch file arguments (`%1`): cmd doesn't ask RadLine for those.
 - An empty default (`%NAME??%`) is the same as no default: Windows can't tell an empty variable from an unset one.
+
+Building
+--------
+
+Clone with the submodules (`git clone --recursive`), then open `RadLine.sln` in Visual Studio 2026,
+or package it from the command line:
+```
+package.bat                              x64 and Win32, Release: RadLinex64.zip and RadLineWin32.zip
+package.bat x64 -p:Lua=C:\Lua\lua.exe    x64 only, and run the tests first
+```
+The tests need a 64-bit Lua 5.4 `lua.exe`. [tests\luahost.c](tests/luahost.c) is a small one, built against RadLine's own Lua:
+```
+cl /I Lua tests\luahost.c Lua\Binx64\Lua54.lib /Fe:lua.exe
+```
+Put `Lua\Binx64\Lua54.dll` beside it.
+
+GitHub builds and tests every push and pull request ([build.yml](.github/workflows/build.yml)).
+Pushing a tag starting with `v` also makes a release with both zips:
+```
+git tag v261219
+git push origin v261219
+```
 
 Dependencies
 ------------
