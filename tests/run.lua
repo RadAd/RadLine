@@ -48,6 +48,18 @@ local cases = {
         require "UserRadEnv"
         return #UserRadEnvErrors == 0, UserRadEnvErrors[1]
     end },
+    { name = "env files add the dynamic variables", check = function()
+        require "UserRadEnv"
+        for _, name in ipairs({ "__PID__", "__TICK__", "__CPI__", "__CPO__", "__USERCD__",
+                                "__GITROOT__", "__GITBRANCH__", "__CONSOLEWIDTH__", "__CONSOLEHEIGHT__" }) do
+            if env[name] == nil then return false, name .. " missing" end
+        end
+        local pid = GetEnvironmentVariable("__pid__")   -- any case
+        if not tostring(pid):match("^%d+$") then return false, "__PID__ is " .. tostring(pid) end
+        local out = GetEnvironmentVariable("[cmd /c echo a& echo b]")
+        if out ~= "a;b" then return false, "%[command]% is " .. tostring(out) end
+        return true
+    end },
     { name = "a user folder adds, replaces and turns off scripts", check = function()
         -- A throwaway user folder ahead of the installed one, as %LOCALAPPDATA%\RadSoft\RadLine is
         local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-user"

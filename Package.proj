@@ -6,7 +6,7 @@
   or package.bat, which finds MSBuild.
 
   For each platform it builds the solution and takes a fixed list of files: the binaries from the
-  output folder, the scripts and Completions from the source tree (the same files RadLine.vcxproj
+  output folder, the scripts, Completions and Env from the source tree (the same files RadLine.vcxproj
   copies beside RadLine.dll). Nothing else in the output folder is packaged, so files left over
   from earlier builds don't ship. If Lua is given the files are tested in Bin\PackageTest\ first.
   Only when that passes are they staged in Bin\Package\<Platform><Configuration>\ - where an
@@ -64,9 +64,11 @@
       <_PackageFile Include="$(BinDir)RadLine.dll;$(BinDir)RLoadDll.exe;$(BinDir)Lua54.dll;$(BinDir)lrwin32.dll" />
       <_PackageFile Include="$(RootDir)RadLine.lua;$(RootDir)UserRadLine.lua;$(RootDir)UserRadEnv.lua;$(RootDir)Utils.lua;$(RootDir)README.md" />
       <_PackageCompletion Include="$(RootDir)Completions\**\*.lua" />
+      <_PackageEnv Include="$(RootDir)Env\**\*.lua" />
     </ItemGroup>
     <Error Condition="!Exists('%(_PackageFile.FullPath)')" Text="Missing a file the package needs: %(_PackageFile.FullPath)" />
     <Error Condition="'@(_PackageCompletion)' == ''" Text="No completion scripts in $(RootDir)Completions" />
+    <Error Condition="'@(_PackageEnv)' == ''" Text="No dynamic environment variable scripts in $(RootDir)Env" />
 
     <!-- Tests: tests\run.lua finds the scripts in the folder above tests\, so run a copy of it
          beside a copy of the package. A failure stops here, before anything is staged. -->
@@ -82,6 +84,7 @@
     <RemoveDir Condition="$(RunTests)" Directories="$(TestDir)" />
     <Copy Condition="$(RunTests)" SourceFiles="@(_PackageFile)" DestinationFolder="$(TestDir)" />
     <Copy Condition="$(RunTests)" SourceFiles="@(_PackageCompletion)" DestinationFolder="$(TestDir)Completions\%(RecursiveDir)" />
+    <Copy Condition="$(RunTests)" SourceFiles="@(_PackageEnv)" DestinationFolder="$(TestDir)Env\%(RecursiveDir)" />
     <Copy Condition="$(RunTests)" SourceFiles="@(_PackageTest)" DestinationFolder="$(TestDir)tests\%(RecursiveDir)" />
     <!-- -q: only failures, skips and the summary. Shown as the script prints them: MSBuild
          doesn't parse the lines, so any text in them is safe. -->
@@ -95,6 +98,7 @@
 
     <Copy SourceFiles="@(_PackageFile)" DestinationFolder="$(StageDir)" />
     <Copy SourceFiles="@(_PackageCompletion)" DestinationFolder="$(StageDir)Completions\%(RecursiveDir)" />
+    <Copy SourceFiles="@(_PackageEnv)" DestinationFolder="$(StageDir)Env\%(RecursiveDir)" />
     <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ZipFile)" Overwrite="true" />
     <Message Importance="high" Text="Created $(ZipFile)" />
   </Target>

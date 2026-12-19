@@ -75,6 +75,7 @@ A file replaces the one with the same name in a folder lower in the list.
 | Change the installed completions for a program | Add your own `Completions\git.lua` |
 | Turn off the installed completions for a program | Add an empty `Completions\git.lua` |
 | Add a dynamic environment variable | Add `Env\mine.lua` with e.g. `function env.__WEEK__() return os.date("%V") end` |
+| Change or turn off installed dynamic environment variables | Add your own, or an empty, `Env\git.lua` |
 
 For example, `Completions\ping.lua`:
 ```lua
@@ -214,7 +215,8 @@ These are worked out each time they are used:
 | `%RADLINE_DIR%` | the folder `RadLine.dll` is in |
 | `%RADLINE_LOADED%` | `1` when RadLine is loaded |
 
-The `__` variables come from [UserRadEnv.lua](UserRadEnv.lua); add your own as shown in [Customizing](#customizing).
+The `__` variables come from the files in [Env](Env), one per topic (`git.lua` has `__GITROOT__` and `__GITBRANCH__`).
+Add, change or turn them off as shown in [Customizing](#customizing).
 
 Dependencies
 ------------
