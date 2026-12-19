@@ -398,28 +398,60 @@ namespace
         return true;
     }
 
-    // cmd's "More? " prompt for a command that continues on the next line,
-    // from cmd's message table so it is in the user's language
+    // A message from cmd's message table, so it is in the user's language.
+    // The fallback when it isn't a short one line message: not cmd, or a version where the id is something else
+    std::wstring CmdMessage(DWORD id, const wchar_t* fallback)
+    {
+        std::wstring s;
+        LPWSTR p = nullptr;
+        if (FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
+                GetModuleHandleW(nullptr), id, 0, reinterpret_cast<LPWSTR>(&p), 0, nullptr) != 0 && p != nullptr)
+        {
+            s = p;
+            LocalFree(p);
+        }
+        if (s.empty() || s.size() > 80 || s.find_first_of(L"\r\n%") != std::wstring::npos)
+            s = fallback;
+        DebugOut(TEXT("RadLine cmd message 0x%04x \"%s\"\n"), id, s.c_str());
+        return s;
+    }
+
+    // cmd's "More? " prompt for a command that continues on the next line
     const std::wstring& MorePrompt()
     {
-        static const std::wstring more = []
-        {
-            const DWORD MSG_MORE = 0x2352;  // cmd.exe's message id
-            std::wstring s;
-            LPWSTR p = nullptr;
-            if (FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
-                    GetModuleHandleW(nullptr), MSG_MORE, 0, reinterpret_cast<LPWSTR>(&p), 0, nullptr) != 0 && p != nullptr)
-            {
-                s = p;
-                LocalFree(p);
-            }
-            // Not a short one line prompt: not cmd, or a version where the id is something else
-            if (s.empty() || s.size() > 32 || s.find_first_of(L"\r\n%") != std::wstring::npos)
-                s = L"More? ";
-            DebugOut(TEXT("RadLine More prompt \"%s\"\n"), s.c_str());
-            return s;
-        }();
+        static const std::wstring more = CmdMessage(0x2352, L"More? ");
         return more;
+    }
+
+    // cmd's "Terminate batch job (Y/N)? " prompt after Ctrl+C in a batch file
+    const std::wstring& TerminateBatchPrompt()
+    {
+        static const std::wstring terminate = CmdMessage(0x237B, L"Terminate batch job (Y/N)? ");
+        return terminate;
+    }
+
+    // The letter cmd takes as yes at its (Y/N) prompts: J in German, O in French...
+    // cmd's message is the letters for no and yes ("NY")
+    wchar_t YesLetter()
+    {
+        static const wchar_t yes = []
+        {
+            const std::wstring ny = CmdMessage(0x2328, L"NY");
+            return ny.size() == 2 && iswalpha(ny[0]) && iswalpha(ny[1]) ? ny[1] : L'Y';
+        }();
+        return yes;
+    }
+
+    // Whether the text just before the cursor is s: a prompt cmd has written
+    bool BeforeCursor(HANDLE hOutput, const std::wstring& s)
+    {
+        std::vector<WCHAR> buf(s.size());
+        const CONSOLE_SCREEN_BUFFER_INFO csbi = GetConsoleScreenBufferInfo(hOutput);
+        const COORD pos = Add(csbi.dwCursorPosition, -(SHORT) buf.size(), csbi.dwSize.X);
+
+        DWORD read = 0;
+        ReadConsoleOutputCharacterW(hOutput, buf.data(), (DWORD) buf.size(), pos, &read);
+        return read == buf.size() && wcsncmp(buf.data(), s.c_str(), buf.size()) == 0;
     }
 
     // RADLINE_PREPOST_LINES (the default): lines to give cmd for its next command reads, instead of reading from the console
@@ -541,25 +573,14 @@ extern "C" {
         {
             DebugOut(TEXT("RadLine   RadLineReadConsoleW Orig\n"));
 
-            static const WCHAR response[] = L"\n\rY";
+            // Given to cmd one character at a time, from the end: yes, then Enter
+            static const WCHAR response[] = { L'\n', L'\r', YesLetter(), L'\0' };
             static int response_count = 0;
 
             if (response_count == 0)
             {
-                if (GetEnvironmentInt(L"RADLINE_AUTO_TERMINATE_BATCH"))
-                {
-                    const CONSOLE_SCREEN_BUFFER_INFO csbi = GetConsoleScreenBufferInfo(hStdOutput);
-
-                    std::vector<WCHAR> buf(27);
-
-                    const COORD pos = Add(csbi.dwCursorPosition, -(SHORT) buf.size(), csbi.dwSize.X);
-
-                    DWORD read = 0;
-                    ReadConsoleOutputCharacterW(hStdOutput, buf.data(), (DWORD) buf.size(), pos, &read);
-
-                    if (wcsncmp(buf.data(), L"Terminate batch job (Y/N)? ", buf.size()) == 0)
-                        response_count = ARRAYSIZE(response) - 1;
-                }
+                if (GetEnvironmentInt(L"RADLINE_AUTO_TERMINATE_BATCH") && BeforeCursor(hStdOutput, TerminateBatchPrompt()))
+                    response_count = ARRAYSIZE(response) - 1;
             }
 
             if (response_count > 0)
@@ -583,20 +604,7 @@ extern "C" {
         {
             DebugOut(TEXT("RadLine   RadLineReadConsoleW 1\n"));
 
-            bool ismore = false;
-            {
-                const std::wstring& more = MorePrompt();
-                std::vector<WCHAR> buf(more.size());
-
-                const CONSOLE_SCREEN_BUFFER_INFO csbi = GetConsoleScreenBufferInfo(hStdOutput);
-                const COORD pos = Add(csbi.dwCursorPosition, -(SHORT) buf.size(), csbi.dwSize.X);
-
-                DWORD read = 0;
-                ReadConsoleOutputCharacterW(hStdOutput, buf.data(), (DWORD) buf.size(), pos, &read);
-
-                if (read == buf.size() && wcsncmp(buf.data(), more.c_str(), buf.size()) == 0)
-                    ismore = true;
-            }
+            const bool ismore = BeforeCursor(hStdOutput, MorePrompt());
 
             // A queued line from RADLINE_PREPOST_LINES: give it to cmd's next command read.
             // Not to a "More? " read (the rest of a multi-line command comes from the user)

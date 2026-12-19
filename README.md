@@ -146,6 +146,7 @@ Auto terminate batch file
 -------------------------
 
 `set RADLINE_AUTO_TERMINATE_BATCH=1` answers `y` to the `Terminate batch job (Y/N)?` prompt.
+It works in any language: the prompt and the letter for yes come from cmd's own messages, as cmd shows them.
 
 Expand tilde
 ------------
