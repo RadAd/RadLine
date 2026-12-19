@@ -208,6 +208,7 @@ These are worked out each time they are used:
 |----------|-------|
 | `%[command]%` | the output of the command, with its lines joined by `;`. For example `%[git rev-parse --short HEAD]%` |
 | `%{lua}%` | the value of the [Lua code](#lua-code). For example `%{1024 * 1024}%` |
+| `%{@NAME}%` | the value of the [Lua code in the variable `NAME`](#lua-code), which can contain `%` and `:` |
 | `%__PID__%` | the process id of the cmd process |
 | `%__TICK__%` | milliseconds since Windows started |
 | `%__CPI__%`, `%__CPO__%` | the console's input and output code pages |
@@ -234,7 +235,14 @@ echo %{os.getenv("NUMBER_OF_PROCESSORS") * 2}%
 - `nil` or `false` leaves the variable unset, so a [default](#default-values) can follow: `%{x}??none%`.
 - An error is shown, and the variable is left unset.
 - The code can't contain `%`, which ends the variable, or `:`, after which cmd doesn't pass the rest on.
-  So use `string.upper(s)`, not `s:upper()`. For more than a line, add a variable in an `Env` file instead (see [Customizing](#customizing)).
+  For those, put the code in a variable and use `%{@NAME}%`:
+  ```
+  set today=os.date("%Y-%m-%d")
+  echo %{@today}%
+  ```
+  In a batch file, write each `%` in the `set` as `%%`.
+  `%{@NAME}%` is unset when `NAME` is, so a default can follow: `%{@NAME}??none%`.
+- For more than a line, add a variable in an `Env` file instead (see [Customizing](#customizing)).
 - When the variable is left unset at the prompt, cmd leaves its text in the line, so a `<`, `>`, `|` or `&` in the code acts as an operator:
   `%{x > 1}%` would write to a file named `1`.
 - Not with delayed expansion (`!{lua}!`): cmd doesn't ask RadLine for those.

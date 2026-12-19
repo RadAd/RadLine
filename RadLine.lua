@@ -65,8 +65,8 @@ local lua_globals = setmetatable({}, { __index = _G })
 
 -- Runs the Lua code of %{lua}%: an expression, or statements that return the value.
 -- Returns the value as a string, or nil (unset) when it is nil or false.
-local function RunLua(code)
-    local chunkname = "=%{" .. code .. "}%"     -- errors start with it, eg %{1 +}%:1: ...
+local function RunLua(code, label)
+    local chunkname = "=" .. (label or "%{" .. code .. "}%")    -- errors start with it, eg %{1 +}%:1: ...
     local f, err = load("return " .. code, chunkname, "t", lua_globals)
     if f == nil then
         -- Not an expression: statements. When neither, report it as an expression, the usual case
@@ -86,6 +86,7 @@ end
 --   %name??default%  the value of name, or default when that is unset or empty
 --   %[command]%      the output of the command, its lines joined by ;
 --   %{lua}%          the value of the Lua code
+--   %{@name}%        the value of the Lua code in the environment variable name
 --   a name in env    its value
 --   anything else    the real environment variable
 function GetEnvironmentVariable(name)
@@ -105,7 +106,16 @@ function GetEnvironmentVariable(name)
         o = o:gsub('\r', ';')         -- lone CR (old Mac style)
         return o
     elseif name:beginswith('{') and name:endswith('}') then
-        return RunLua(name:sub(2, -2))
+        local code = name:sub(2, -2)
+        -- %{@NAME}%: the code is in the environment variable NAME, where it can contain % and :
+        local var = code:match("^%s*@(%S+)%s*$")
+        if var ~= nil then
+            code = OrigGetEnvironmentVariable(var)
+            if code == nil or code == "" then
+                return nil      -- unset, like %NAME% when NAME is unset (so a ??default works)
+            end
+        end
+        return RunLua(code, var and "%{@" .. var .. "}%")
     else
         local e = env[name:upper()]
         if e == nil then

@@ -131,6 +131,29 @@ local cases = {
         if ok or not tostring(err):find("boom", 1, true) then return false, "runtime error: " .. tostring(err) end
         return true
     end },
+    { name = "%{@name}% runs the Lua code in a variable, which can contain % and :", check = function()
+        local saved = OrigGetEnvironmentVariable
+        local vars = {
+            LUATEST_DATE = 'os.date("%Y", 0) + 0',          -- % in a pattern
+            LUATEST_UPPER = '("abc"):upper()',              -- : for a method call
+            LUATEST_BAD = "1 +",
+        }
+        OrigGetEnvironmentVariable = function(n) return vars[n:upper()] or "" end
+        local results = {
+            GetEnvironmentVariable("{@LUATEST_DATE}"), GetEnvironmentVariable("{ @luatest_upper }"),
+            GetEnvironmentVariable("{@LUATEST_UNSET}??d"),
+        }
+        results[4] = GetEnvironmentVariable("{@LUATEST_UNSET}")
+        local ok2, err2 = pcall(GetEnvironmentVariable, "{@LUATEST_BAD}")
+        OrigGetEnvironmentVariable = saved
+        local year = os.date("%Y", 0)
+        if results[1] ~= year and results[1] ~= tostring(year - 1) then return false, "date: " .. tostring(results[1]) end
+        if results[2] ~= "ABC" then return false, "upper: " .. tostring(results[2]) end
+        if results[4] ~= nil then return false, "unset: " .. tostring(results[4]) end
+        if results[3] ~= "d" then return false, "unset with a default: " .. tostring(results[3]) end
+        if ok2 or not tostring(err2):find("%{@LUATEST_BAD}%:1:", 1, true) then return false, "error: " .. tostring(err2) end
+        return true
+    end },
     { name = "a user file can replace FindPotential and GetEnvironmentVariable", check = function()
         -- From the first call: RadLine.dll uses a new Lua state for every Tab, so run another lua
         local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-override"
