@@ -173,6 +173,13 @@ extern "C" {
                     EasyWriteFormat(GetStdHandle(STD_ERROR_HANDLE), TEXT("Error calling GetEnvironmentVariable: %s\n"), LuaPopString(L.get()).c_str());
                     ret = pOrigGetEnvironmentVariableW(lpName, lpBuffer, nSize);
                 }
+                else if (lua_isnil(L.get(), -1))
+                {
+                    // nil means unset (ie %{nil}%, an unset %{@NAME}%, a failed %[cmd]%), not an error
+                    lua_pop(L.get(), 1);
+                    ret = 0;
+                    SetLastError(ERROR_ENVVAR_NOT_FOUND);
+                }
                 else
                 {
                     result = LuaPopString(L.get());

@@ -35,7 +35,7 @@ local function FindPotentialSc(params, p)
     if p == k then return MatchPrefix(subcommands, s), 1 end
 
     local sub = (params[k] or ""):lower()
-    local v = setting_values[(params[p - 1] or ""):lower()]
+    local v = setting_values[PrevParam(params, p):lower()]
     if v then return MatchPrefix(v, s), 1 end
 
     local f = {}

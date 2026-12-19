@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <string_view>
 #include <memory>
-#include <cctype>
+#include <cwctype>
 
 #include "bufstring.h"
 #include "WinHelpers.h"
@@ -26,7 +26,7 @@ namespace {
 
     inline bool CharCaseInsensitiveEqual(wchar_t a, wchar_t b)
     {
-        return std::toupper(a) == std::toupper(b);
+        return std::towupper(a) == std::towupper(b);
     }
 
     std::wstring_view getLongestMatch(const std::vector<std::wstring>& list)
@@ -64,7 +64,7 @@ namespace {
                     if ((end == begin || *(end - 1) != '^') && isDelim(*end))
                     {
                         if (end == begin || isWhiteSpace(*(end - 1)))
-                            while ((end == begin || *(end - 1) != '^') && isDelim(*end))
+                            while (end < line.end() && (end == begin || *(end - 1) != '^') && isDelim(*end))
                                 ++end;
                         break;
                     }
@@ -158,11 +158,12 @@ namespace {
         {
             if (csbi.srWindow.Bottom < (csbi.dwSize.Y - 1))
             {
-                SHORT d = std::min(req_lines, (SHORT) (csbi.dwSize.Y - csbi.srWindow.Bottom));
+                // The window's Bottom can be at most the buffer's last line, dwSize.Y - 1
+                SHORT d = std::min(req_lines, (SHORT) (csbi.dwSize.Y - 1 - csbi.srWindow.Bottom));
                 csbi.srWindow.Top += d;
                 csbi.srWindow.Bottom += d;
-                SetConsoleWindowInfo(hConsoleOutput, TRUE, &csbi.srWindow);
-                req_lines -= d;
+                if (SetConsoleWindowInfo(hConsoleOutput, TRUE, &csbi.srWindow))
+                    req_lines -= d;
             }
 
             if (req_lines > 0)
@@ -283,6 +284,14 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
     std::vector<bufstring_view>::const_iterator p = params.begin();
     while (p != params.end() && (line.begin() + *i) > p->end)
         ++p;
+
+    // The cursor is in white space, between words or after the last one: complete an empty word
+    // at the cursor, rather than replacing the next word or adding at the end of the line
+    if (p == params.end() || (line.begin() + *i) < p->begin)
+    {
+        const bufstring_view::const_iterator c = line.cbegin() + *i;
+        p = params.insert(p, bufstring_view({ c, c }));
+    }
 
     // TODO substr could be a wstring_view except that line could be modified before we compare it
     const std::wstring substr = p != params.end() && (line.begin() + *i) >= p->begin

@@ -63,6 +63,29 @@ local cases = {
         if out ~= "a;b" then return false, "%[command]% is " .. tostring(out) end
         return true
     end },
+    { name = "__USERCD__ shows the profile folder as ~", check = function()
+        local cd = win32.GetCurrentDirectory()
+        local saved = OrigGetEnvironmentVariable
+        local function usercd(profile)
+            OrigGetEnvironmentVariable = function(n) if n:upper() == "USERPROFILE" then return profile end return saved(n) end
+            local ok, v = pcall(env.__USERCD__)
+            OrigGetEnvironmentVariable = saved
+            return ok and v or ("error: " .. tostring(v))
+        end
+        local parent, name = cd:match("^(.*)\\([^\\]+)$")
+        local want = {
+            { cd, "~" },
+            { cd:upper(), "~" },                                    -- any case
+            { parent, "~\\" .. name },
+            { parent .. "\\", "~\\" .. name },                      -- a trailing \ on the profile
+            { cd:sub(1, -2), cd },                                  -- only part of the folder name: not ~
+        }
+        for _, w in ipairs(want) do
+            local got = usercd(w[1])
+            if got ~= w[2] then return false, "USERPROFILE=" .. w[1] .. " gives " .. tostring(got) .. ", want " .. w[2] end
+        end
+        return true
+    end },
     { name = "a user folder adds, replaces and turns off scripts", check = function()
         -- A throwaway user folder ahead of the installed one, as %LOCALAPPDATA%\RadSoft\RadLine is
         local user = (win32.GetEnvironmentVariable("TEMP") or ".") .. "\\radline-test-user"
@@ -261,6 +284,10 @@ io.write(tostring(FindPotential({ "echo", "x" }, 2)[1]), " ", tostring(GetEnviro
 
     -- files, folders, environment variables
     { {"cd", "C:\\Win"}, 2, has = {"Windows\\"}, hasnt = {"win.ini"}, i = 4 },
+    -- an environment variable replaces from its %, also after a folder and in quotes
+    { {"echo", "%TE"}, 2, has = {"%TEMP%"}, i = 1 },
+    { {"dir", "C:\\foo\\%TE"}, 2, has = {"%TEMP%"}, i = 8 },
+    { {"dir", '"C:\\foo\\%TE'}, 2, has = {"%TEMP%"}, i = 9 },
     { {"type", dir .. "\\RadLine.l"}, 2, has = {"RadLine.lua"} },
     { {"echo", "%USERP"}, 2, has = {"%USERPROFILE%"} },
     { {"echo", "%__TI"}, 2, once = {"%__TICK__%"} },
@@ -304,6 +331,10 @@ io.write(tostring(FindPotential({ "echo", "x" }, 2)[1]), " ", tostring(GetEnviro
     { {"git", "-C", C, "remote", "remove", "o"}, 6, has = {"origin"}, needs = "git" },
     { {"git", "-C", C, "commit", "-m", "x"}, 6, empty = true, needs = "git" },
     { {"git", "help", "reb"}, 3, has = {"rebase"}, needs = "git" },
+    -- RadLine splits "a=b" into "a", "=", "b"
+    { {"git", "-c", "core.x", "=", "1", "-C", C, "checkout", "fea"}, 9, has = {"feature/foo"}, needs = "git" },
+    { {"git", "--git-dir", "=", '"' .. repo .. '\\.git"', "sw"}, 5, has = {"switch"}, needs = "git" },
+    { {"git", "--git-dir", "=", "C:\\Win"}, 4, has = {"Windows\\"}, needs = "git" },
 
     -- winget
     { {"winget", "up"}, 2, has = {"upgrade", "update"}, needs = "winget" },
@@ -328,6 +359,8 @@ io.write(tostring(FindPotential({ "echo", "x" }, 2)[1]), " ", tostring(GetEnviro
     { {"sc", "stop", "Winm"}, 3, has = {"Winmgmt"} },
     { {"sc", "start", "Winm"}, 3, hasnt = {"Winmgmt"} },
     { {"sc", "config", "x", "start=", "d"}, 5, has = {"demand", "disabled"} },
+    { {"sc", "config", "x", "start", "=", "d"}, 6, has = {"demand", "disabled"} },   -- as RadLine splits it
+    { {"sc", "query", "state", "=", ""}, 5, has = {"active", "inactive", "all"} },
     { {"net", "stop", "Winm"}, 3, has = {"Winmgmt"} },
     { {"wsl", "--shell-type", "l"}, 3, has = {"login"} },
 }

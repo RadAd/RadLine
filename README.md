@@ -182,7 +182,9 @@ Each line is expanded just before it runs, so:
   and the post command after its last line.
 
 `echo off` hides the prompt cmd would print before each of the extra lines.
-This means the post command turns echo back on, even if the command, or you earlier, turned it off.
+The post command line puts echo back as it was: RadLine follows the `echo off` and `echo on` commands you type at the prompt,
+as cmd doesn't say whether echo is on.
+Echo turned off some other way, such as by a `doskey` macro, is turned back on.
 
 A command starting with a space doesn't get the pre and post commands.
 

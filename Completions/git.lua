@@ -50,16 +50,28 @@ end
 -- The command (status, push...) is the first word after git that isn't a global option.
 -- Returns its position (p itself, or after p while p is still among the global options)
 -- and the global options to pass on.
+-- RadLine splits "a=b" into the words "a", "=", "b": the word at j joined back up, and the index after it
+local function Joined(params, j)
+    local w = params[j] or ""
+    j = j + 1
+    while params[j] == "=" do
+        w = w .. "=" .. (params[j + 1] or "")
+        j = j + 2
+    end
+    return w, j
+end
+
 local function FindSubcommand(params, p)
     local j, globals = 2, ""
     while j < p and (params[j] or ""):sub(1, 1) == "-" do
-        local w = params[j]
-        if global_with_value[w] and params[j + 1] then
-            globals = globals .. w .. " " .. params[j + 1] .. " "
-            j = j + 2
+        local w, n = Joined(params, j)     -- --git-dir=x
+        if global_with_value[w] and params[n] then
+            local v, m = Joined(params, n) -- -c key=value
+            globals = globals .. w .. " " .. v .. " "
+            j = m
         else
             if w:match("^%-%-git%-dir=") or w:match("^%-%-work%-tree=") then globals = globals .. w .. " " end
-            j = j + 1
+            j = n
         end
     end
     return j, globals
@@ -98,7 +110,7 @@ local function FindPotentialGit(params, p)
 
     -- Before or at the command
     if p < sub_at or (p == sub_at and s:sub(1, 1) == "-") then
-        if global_with_value[prev] then return FindPotentialDefault(params, p) end
+        if global_with_value[prev] or prev == "=" then return FindPotentialDefault(params, p) end   -- -C dir, --git-dir=dir
         return MatchPrefix(global_options, s), i
     end
     if p == sub_at then

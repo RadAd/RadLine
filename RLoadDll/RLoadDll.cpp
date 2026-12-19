@@ -2,8 +2,10 @@
 #include <Windows.h>
 #include <winternl.h>
 #include <Shlwapi.h>
+#include <Psapi.h>
 #include <tchar.h>
 #include <memory>
+#include <vector>
 
 #ifdef _UNICODE
 #define LOAD_LIBRARY        "LoadLibraryW"
@@ -81,6 +83,32 @@ BOOL CallRemoteFunc(HANDLE hProcess, LPCSTR pProcName, void* pLibRemote, DWORD* 
     return TRUE;
 }
 
+// The module's handle in the process, or NULL if it isn't loaded.
+// A remote thread's exit code is only 32 bits, which cuts a 64-bit module handle, so the handle
+// GetModuleHandle or LoadLibrary returns can't be relied on: look for the module in the process instead.
+HMODULE FindRemoteModule(HANDLE hProcess, LPCTSTR szPath)
+{
+    std::vector<HMODULE> modules(256);
+    DWORD needed = 0;
+    while (true)
+    {
+        if (!EnumProcessModulesEx(hProcess, modules.data(), (DWORD) (modules.size() * sizeof(HMODULE)), &needed, LIST_MODULES_ALL))
+            return NULL;
+        if (needed <= modules.size() * sizeof(HMODULE))
+            break;
+        modules.resize(needed / sizeof(HMODULE));   // more loaded since: try again
+    }
+    modules.resize(needed / sizeof(HMODULE));
+
+    for (HMODULE h : modules)
+    {
+        TCHAR szName[MAX_PATH];
+        if (GetModuleFileNameEx(hProcess, h, szName, ARRAYSIZE(szName)) != 0 && _tcsicmp(szName, szPath) == 0)
+            return h;
+    }
+    return NULL;
+}
+
 class VirtualAllocDeleter
 {
 public:
@@ -110,7 +138,7 @@ int _tmain(int argc, LPCTSTR* argv)
         LPCTSTR arg = argv[argi];
         if (arg[0] == _T('/'))
         {
-            if (_tccmp(arg, _T("/d")) == 0)
+            if (_tcsicmp(arg, _T("/d")) == 0)
                 bSetDirectory = TRUE;
             else
                 _ftprintf(stderr, _T("Unknown option: %s\n"), arg);
@@ -165,13 +193,14 @@ int _tmain(int argc, LPCTSTR* argv)
         return EXIT_FAILURE;
     }
 
+    // The exit code is the handle cut to 32 bits: it can be 0 for a module that is loaded, so look for it too
     DWORD hLibModule = NULL;
     if (!CallRemoteFunc(hProcess, GET_MODULE_HANDLE, pLibRemote.get(), &hLibModule))
     {
         return EXIT_FAILURE;
     }
 
-    if (hLibModule != NULL)
+    if (hLibModule != NULL || FindRemoteModule(hProcess, szLibPath) != NULL)
     {
         _ftprintf(stderr, _T("Error: Module already loaded.\n"));
         return EXIT_FAILURE;
@@ -216,8 +245,12 @@ int _tmain(int argc, LPCTSTR* argv)
         return EXIT_FAILURE;
     }
 
-    if (hLibModule == NULL)
+    const HMODULE hLoaded = FindRemoteModule(hProcess, szLibPath);
+    const bool bLoaded = hLibModule != NULL || hLoaded != NULL;
+    if (!bLoaded)
         _ftprintf(stderr, _T("Error: LoadModule Failed\n"));
+    else if (hLoaded != NULL)
+        _ftprintf(stdout, _T("Loaded: %p\n"), (void*) hLoaded);
     else
         _ftprintf(stdout, _T("Loaded: 0x%08x\n"), hLibModule);
 
@@ -240,5 +273,5 @@ int _tmain(int argc, LPCTSTR* argv)
         }
     }
 
-    return hLibModule != NULL ? EXIT_SUCCESS : EXIT_FAILURE;
+    return bLoaded ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -422,6 +422,14 @@ function GetParam(params, p)
     return s, i
 end
 
+-- The word before params[p]. RadLine splits "a=b" into the words "a", "=", "b",
+-- so after "a=" (sc's "state= ", --name=) it is "a=".
+function PrevParam(params, p)
+    local prev = params[p - 1] or ""
+    if prev == "=" then return (params[p - 2] or "") .. "=" end
+    return prev
+end
+
 function FindPotentialDefault(params, p)
     local s, i = GetParam(params, p)
     return FindFiles(s .. "*", FindFilesE.All), i
@@ -490,7 +498,7 @@ function OptionCompleter(options, values, fallback)
     fallback = fallback or FindPotentialDefault
     return function(params, p)
         local s = GetParam(params, p)
-        local prev = params[p - 1] or ""
+        local prev = PrevParam(params, p)
         local v = values[prev]
         if v == nil and prev:sub(1, 1) == "/" then v = values[prev:lower()] end
         if p > 1 and v ~= nil then
@@ -648,7 +656,9 @@ function FindPotential(params, p)
     if e then
         local f = FindEnv(s:sub(e + 1), true)
         table.append(f, Unique(MatchPrefix(OtherEnv(), s:sub(e))))
-        return f, (e + i - 1)
+        -- e is where the % is in s, the word without its opening quote: count that quote back in
+        local raw = params[p] or ""
+        return f, e + (raw:sub(1, 1) == '"' and 1 or 0)
     elseif p == 1 then
         local f = {}
         if i == 1 then

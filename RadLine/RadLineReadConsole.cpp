@@ -79,8 +79,17 @@ namespace
                     // cmd dynamic variables, only used if there isn't a real environment variable
                     if (value.empty() && _wcsicmp(name.c_str(), L"CD") == 0)
                     {
-                        WCHAR cd[MAX_PATH] = L"";
-                        value = std::wstring(cd, GetCurrentDirectoryW(ARRAYSIZE(cd), cd));
+                        // The folder can be longer than MAX_PATH: then the first call returns the size needed
+                        value.resize(MAX_PATH);
+                        DWORD len = GetCurrentDirectoryW((DWORD) value.size(), value.data());
+                        if (len >= value.size())
+                        {
+                            value.resize(len);
+                            len = GetCurrentDirectoryW((DWORD) value.size(), value.data());
+                            if (len >= value.size())
+                                len = 0;
+                        }
+                        value.resize(len);
                     }
                     else if (value.empty() && _wcsicmp(name.c_str(), L"CMDCMDLINE") == 0)
                         value = GetCommandLineW();
@@ -415,6 +424,62 @@ namespace
 
     // RADLINE_PREPOST_LINES (the default): lines to give cmd for its next command reads, instead of reading from the console
     std::deque<std::wstring> g_queuedLines;
+
+    // Whether echo is off at the prompt. cmd doesn't tell, so RadLine follows the "echo off" and "echo on"
+    // commands typed at the prompt (a batch file's echo state is put back when it ends).
+    // The post command line restores it, rather than always turning echo on.
+    bool g_echoOff = false;
+
+    // Follow an "echo off" or "echo on" command in the line: at the start, or after &, |, ( or @
+    void TrackEcho(std::wstring_view line)
+    {
+        auto isSpace = [](wchar_t c) { return c == L' ' || c == L'\t'; };
+        auto startsWith = [](std::wstring_view s, std::wstring_view w) {
+            return s.size() >= w.size() && _wcsnicmp(s.data(), w.data(), w.size()) == 0;
+        };
+        auto endsWord = [&](std::wstring_view s, size_t n) {
+            return s.size() == n || isSpace(s[n]) || wcschr(L"&|)\r\n", s[n]) != nullptr;
+        };
+
+        bool atCommand = true;
+        bool inQuote = false;
+        for (size_t i = 0; i < line.size(); ++i)
+        {
+            const wchar_t c = line[i];
+            if (c == L'"')
+            {
+                inQuote = !inQuote;
+                atCommand = false;
+            }
+            else if (inQuote)
+                ;
+            else if (c == L'^')
+            {
+                ++i;    // the next character is literal
+                atCommand = false;
+            }
+            else if (c == L'&' || c == L'|' || c == L'(')
+                atCommand = true;
+            else if (isSpace(c) || c == L'@')
+                ;
+            else if (atCommand)
+            {
+                atCommand = false;
+                std::wstring_view rest = line.substr(i);
+                if (startsWith(rest, L"echo") && rest.size() > 4 && isSpace(rest[4]))
+                {
+                    size_t j = 4;
+                    while (j < rest.size() && isSpace(rest[j]))
+                        ++j;
+                    rest = rest.substr(j);
+                    if (startsWith(rest, L"off") && endsWord(rest, 3))
+                        g_echoOff = true;
+                    else if (startsWith(rest, L"on") && endsWord(rest, 2))
+                        g_echoOff = false;
+                }
+            }
+        }
+    }
 }
 
 WCHAR* FindMaskedChar(WCHAR* s, DWORD nSize, ULONG uMask)
@@ -728,6 +793,7 @@ extern "C" {
                 WCHAR* const pStr = reinterpret_cast<WCHAR*>(lpBuffer);
                 const std::wstring_view line(pStr, *lpNumberOfCharsRead);
                 const std::wstring_view eol(L"\r\n");
+                TrackEcho(line);
                 std::wstring wrapped;
                 if (GetEnvironmentInt(L"RADLINE_PREPOST_LINES", 1) != 0)
                 {
@@ -738,7 +804,8 @@ extern "C" {
                         && line.size() > eol.size() && line.compare(line.size() - eol.size(), eol.size(), eol) == 0)
                     {
                         const std::wstring first = L"@echo off" + (pre.empty() ? std::wstring() : L"&" + QuoteIfFile(pre)) + std::wstring(eol);
-                        const std::wstring last = L"@echo on" + (post.empty() ? std::wstring() : L"&" + QuoteIfFile(post)) + std::wstring(eol);
+                        // Back to the echo state the command leaves, as far as RadLine can tell
+                        const std::wstring last = (g_echoOff ? L"@echo off" : L"@echo on") + (post.empty() ? std::wstring() : L"&" + QuoteIfFile(post)) + std::wstring(eol);
                         if (first.size() < nNumberOfCharsToRead && last.size() < nNumberOfCharsToRead)
                         {
                             g_queuedLines.assign({ std::wstring(line), last });
