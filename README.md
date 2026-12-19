@@ -8,24 +8,50 @@ Improved command line completion for cmd.exe
 [![commits-since](https://img.shields.io/github/commits-since/RadAd/RadLine/latest.svg)](https://github.com/RadAd/RadLine/commits/master)
 [![Build](https://img.shields.io/appveyor/ci/RadAd/RadLine.svg)](https://ci.appveyor.com/project/RadAd/RadLine)
 
-Dependencies
--------
-+ ![minhook](https://img.shields.io/badge/minhook-a29d6c5-blue) [![Minhook](https://img.shields.io/github/commits-since/m417z/minhook/a29d6c5)](https://github.com/m417z/minhook/commits/multihook/)
-
-
-Details
+Install
 -------
 
-`RLoadDll.exe` injects the `RadLine.dll` into `cmd.exe` process.
+Download the [zip](https://github.com/RadAd/RadLine/releases/latest) and decompress it to `%APPDATA%\Radsoft\RadLine`.
 
-On startup the `RadLine.dll` replaces the `ReadConsole` function with its own. This allows it to intercept the command line completion behaviour.
+Add these lines to your cmd startup script:
+```
+set RADLINEDIR=%APPDATA%\Radsoft\RadLine
+"%RADLINEDIR%\RLoadDll.exe" /d - "%RADLINEDIR%\RadLine.dll"
+```
+
+How it works
+------------
+
+`RLoadDll.exe` injects `RadLine.dll` into the `cmd.exe` process.
+
+On startup `RadLine.dll` replaces the `ReadConsole` function with its own, so it sees each command line as it is read,
+and the `GetEnvironmentVariable` function, to add dynamic environment variables.
+
+Settings
+--------
+
+RadLine is set up with environment variables:
+
+| Variable | Default | |
+|----------|---------|-|
+| `RADLINE` | `1` | `0` off, `1` cmd's own line editor, `2` RadLine's own line editor |
+| `RADLINE_HIGHLIGHT` | `1` | `0` turns off [syntax highlighting](#syntax-highlighting) |
+| `RADLINE_TILDE` | `1` | `0` turns off [expanding `~`](#expand-tilde) |
+| `RADLINE_AUTO_TERMINATE_BATCH` | `0` | `1` [answers `Terminate batch job (Y/N)?`](#auto-terminate-batch-file) |
+| `RADLINE_PRE` | | a command to [run before each command](#pre-and-post-command-execution) |
+| `RADLINE_POST` | | a command to [run after each command](#pre-and-post-command-execution) |
+| `RADLINE_PREPOST_LINES` | `1` | `0` [joins](#joined-into-one-line) the pre and post commands into the command's line |
+| `RAD_HISTORY_PIPE` | | a program to [pick from the history](#history) with F7 |
 
 Command line completion
 -----------------------
 
-This was the main reason for creating this utility. Completion is looked up using the lua script [RadLine.lua](RadLine.lua).
+This was the main reason for creating this utility. Press Tab to complete the word at the cursor.
+Completion is looked up using the lua script [RadLine.lua](RadLine.lua).
 The function `FindPotential` is called with the current command line and returns an array of potential matches.
-The matches are then listed under the current line.
+When there is more than one, they are listed under the current line.
+
+Ctrl+E expands the environment variables in the line, so you can see or change what will run.
 
 Customizing
 -----------
@@ -36,7 +62,8 @@ RadLine looks for its scripts in these folders, first match wins:
 2. `Site` in the folder `RadLine.dll` is in - customizations for every user of the computer
 3. the folder `RadLine.dll` is in - the installed scripts
 
-Only administrators can write to `Site` when RadLine is installed in `Program Files`. The installer doesn't put files there, so upgrades leave it alone.
+When RadLine is installed where only administrators can write, such as `Program Files`, only they can change `Site`.
+Nothing is shipped in `Site`, so upgrades leave it alone.
 
 Completions for each program are in `Completions\*.lua`, and dynamic environment variables in `Env\*.lua`.
 All of these files are run from every folder, in alphabetical order of file name.
@@ -60,14 +87,27 @@ To take over completely, put your own `UserRadLine.lua` or `UserRadEnv.lua` in o
 
 Run the tests with `lua tests\run.lua` (add `-q` to show only failures, skips and the summary).
 
-Syntax highlighting
--------------------
+RadLine's line editor
+---------------------
 
-With RadLine's own line editor the command line is coloured as you type:
+`set RADLINE=2` replaces cmd's own line editor with RadLine's, which adds syntax highlighting and a history picker.
 
-```
-set RADLINE=2
-```
+| Key | |
+|-----|-|
+| Left, Right | move the cursor, a word at a time with Ctrl |
+| Home, End | move to the start or end of the line |
+| Up, Down | the previous or next command in the history |
+| Backspace, Delete | delete a character, or a word with Ctrl |
+| Esc | clear the line |
+| Insert | switch between insert and overwrite |
+| Ctrl+V | paste |
+| Ctrl+Z | undo |
+| F7 | [pick from the history](#history) |
+| Tab, Ctrl+E | [complete, expand variables](#command-line-completion) |
+
+### Syntax highlighting
+
+The command line is coloured as you type:
 
 | Colour | What |
 |--------|------|
@@ -84,42 +124,66 @@ set RADLINE=2
 The background colour is kept. To turn it off: `set RADLINE_HIGHLIGHT=0`.
 Text typed for `set /p` or at a `More?` prompt isn't coloured.
 Network paths (`\\server\share`, `//server/share` and mapped network drives) aren't checked, as a server that doesn't answer would stop the typing: commands and files there are left uncoloured.
-The default editor (`RADLINE=1`) isn't coloured: there cmd itself echoes the keys, so RadLine doesn't see them as they are typed.
+cmd's own line editor (`RADLINE=1`) isn't coloured: it echoes the keys itself, so RadLine doesn't see them as they are typed.
+
+### History
+
+F7 runs the program in `RAD_HISTORY_PIPE` with the command history as its input.
+The line it outputs replaces the command line. For example, with [fzf](https://github.com/junegunn/fzf):
+```
+set RAD_HISTORY_PIPE=fzf --tac
+```
 
 Auto terminate batch file
 -------------------------
 
-To enable:
+`set RADLINE_AUTO_TERMINATE_BATCH=1` answers `y` to the `Terminate batch job (Y/N)?` prompt.
 
-```
-set RADLINE_AUTO_TERMINATE_BATCH=1
-```
-
-This setting will auto-respond `y` to the `Terminate batch job (Y/N)?` prompt.
-
-Expand Tilde
+Expand tilde
 ------------
 
-The `~` at the start of an argument is expanded to `%USERPROFILE%`.
+A `~` at the start of an argument, followed by `\`, a space, a quote or the end of the line, is expanded to `%USERPROFILE%`.
+For example `dir ~\Documents`. To turn it off: `set RADLINE_TILDE=0`.
 
-Pre command execution
-----------------------
+Pre and post command execution
+------------------------------
 
-The contents of the environment variable `RADLINE_PRE` are prepended to the current command.
+The contents of the environment variable `RADLINE_PRE` are run before each command,
+and the contents of `RADLINE_POST` after it.
 
 For example:
 ```
 set RADLINE_PRE=echo Start
+set RADLINE_POST=if errorlevel 1 echo Error: %^ERRORLEVEL%
 ```
+The `^` stops `set` expanding `%ERRORLEVEL%` straight away.
+In a batch file use `%%ERRORLEVEL%%` instead.
 
-Post command execution
-----------------------
+They are given to cmd as three separate lines:
+```
+@echo off&<RADLINE_PRE>
+<the command>
+@echo on&<RADLINE_POST>
+```
+Each line is expanded just before it runs, so:
+- `%ERRORLEVEL%` in `RADLINE_POST` is the error level of the command.
+- Variables set by `RADLINE_PRE` can be used in the command.
+- The command is run exactly as typed.
+- The post command still runs after Ctrl+C stops the command.
+- A command over several lines (ending in `(` or `^`) gets the pre command before it,
+  and the post command after its last line.
 
-The contents of the environment variable `RADLINE_POST` are appended to the current command.
+`echo off` hides the prompt cmd would print before each of the extra lines.
+This means the post command turns echo back on, even if the command, or you earlier, turned it off.
 
-The whole line, including the post command, is expanded before the command runs,
-so `%ERRORLEVEL%` in `RADLINE_POST` itself would be the error level of the previous command.
-Use a batch file instead, as its contents are expanded when it runs.
+A command starting with a space doesn't get the pre and post commands.
+
+### Joined into one line
+
+`set RADLINE_PREPOST_LINES=0` joins them into one line instead, `(pre)&(command)&(post)`.
+This keeps echo as it is, but the whole line is expanded before the command runs,
+so `%ERRORLEVEL%` in `RADLINE_POST` would be the error level of the previous command.
+Use a batch file then, as its contents are expanded when it runs.
 
 For example, `RadLinePost.bat`:
 ```
@@ -130,23 +194,31 @@ For example, `RadLinePost.bat`:
 set RADLINE_POST=%USERPROFILE%\RadLinePost.bat
 ```
 The `exit /b %ERRORLEVEL%` keeps the error level of the command.
+A command that can't be safely joined (such as one over several lines) runs without them.
 
 Dynamic environment variables
 -----------------------------
 
-`__PID__` will show the process id of the cmd process.
+These are worked out each time they are used:
 
-`PROMPT` environment variables in the prompt variable will also be expanded.
+| Variable | Value |
+|----------|-------|
+| `%[command]%` | the output of the command, with its lines joined by `;`. For example `%[git rev-parse --short HEAD]%` |
+| `%__PID__%` | the process id of the cmd process |
+| `%__TICK__%` | milliseconds since Windows started |
+| `%__CPI__%`, `%__CPO__%` | the console's input and output code pages |
+| `%__USERCD__%` | the current folder, with `%USERPROFILE%` shown as `~` |
+| `%__GITROOT__%` | the root folder of the git repository the current folder is in |
+| `%__GITBRANCH__%` | the current git branch, or the commit when it is detached |
+| `%__CONSOLEWIDTH__%`, `%__CONSOLEHEIGHT__%` | the size of the console window |
+| `%RADLINE_DIR%` | the folder `RadLine.dll` is in |
+| `%RADLINE_LOADED%` | `1` when RadLine is loaded |
 
-`set foo=%(cmd /c echo bar)%` the command in the brackets will expand to the output of the command.
+The `__` variables come from [UserRadEnv.lua](UserRadEnv.lua); add your own as shown in [Customizing](#customizing).
 
-Install
--------
+Dependencies
+------------
 
-To install, download the [zip](https://github.com/RadAd/RadLine/releases/latest) and decompress to `%APPDATA%\Radsoft\RadLine`
-
-Add the following lines to your cmd startup script:
-```
-set RADLINEDIR=%APPDATA%\Radsoft\RadLine
-"%RADLINEDIR%\RLoadDll.exe" /d - "%RADLINEDIR%\RadLine.dll"
-```
++ ![minhook](https://img.shields.io/badge/minhook-a29d6c5-blue) [![Minhook](https://img.shields.io/github/commits-since/m417z/minhook/a29d6c5)](https://github.com/m417z/minhook/commits/multihook/)
++ [RadReadConsole](https://github.com/RadAd/RadReadConsole) - RadLine's line editor
++ [Lua](https://www.lua.org/) 5.4

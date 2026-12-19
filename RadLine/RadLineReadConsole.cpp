@@ -413,7 +413,7 @@ namespace
         return more;
     }
 
-    // RADLINE_PREPOST_LINES=1: lines to give cmd for its next command reads, instead of reading from the console
+    // RADLINE_PREPOST_LINES (the default): lines to give cmd for its next command reads, instead of reading from the console
     std::deque<std::wstring> g_queuedLines;
 }
 
@@ -729,7 +729,7 @@ extern "C" {
                 const std::wstring_view line(pStr, *lpNumberOfCharsRead);
                 const std::wstring_view eol(L"\r\n");
                 std::wstring wrapped;
-                if (GetEnvironmentInt(L"RADLINE_PREPOST_LINES", 0) != 0)
+                if (GetEnvironmentInt(L"RADLINE_PREPOST_LINES", 1) != 0)
                 {
                     // Three lines, each read by cmd on its own: "@echo off&pre", the command, "@echo on&post".
                     // Each is expanded when it runs (%ERRORLEVEL% in post is the command's) and the command
