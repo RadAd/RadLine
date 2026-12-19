@@ -191,6 +191,7 @@
       </PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="DynEnv.cpp" />
+    <ClCompile Include="Highlight.cpp" />
     <ClCompile Include="LuaHelpers.cpp" />
     <ClCompile Include="PipeThread.cpp" />
     <ClCompile Include="RadLineReadConsole.cpp" />
@@ -201,6 +202,7 @@
     <ClInclude Include="Completion.h" />
     <ClInclude Include="Debug.h" />
     <ClInclude Include="DynEnv.h" />
+    <ClInclude Include="Highlight.h" />
     <ClInclude Include="LuaHelpers.h" />
     <ClInclude Include="LuaUtils.h" />
     <ClInclude Include="RadLineReadConsole.h" />

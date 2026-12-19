@@ -3,6 +3,7 @@
 #include "DynEnv.h"
 
 #include "Completion.h"
+#include "Highlight.h"
 #include "WinHelpers.h"
 #include "Debug.h"
 #include "bufstring.h"
@@ -515,6 +516,14 @@ extern "C" {
             CONSOLE_READCONSOLE_CONTROL LocalInputControl = *pInputControl;
             const struct {} pInputControl = {}; // Hide variable
             LocalInputControl.dwCtrlWakeupMask |= 1 << ('e' - 'a' + 1); // Ctrl+e
+
+            if (enabled == 2)
+            {
+                // Syntax highlighting in RadReadConsole, unless RADLINE_HIGHLIGHT=0
+                const bool highlight = GetEnvironmentInt(L"RADLINE_HIGHLIGHT", 1) != 0;
+                RadSetHighlight(highlight ? HighlightCommandLine : nullptr);
+                ResetHighlightCache();  // PATH or the current folder may have changed since the last line
+            }
 
             while (TRUE)
             {

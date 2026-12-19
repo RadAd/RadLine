@@ -60,6 +60,30 @@ To take over completely, put your own `UserRadLine.lua` or `UserRadEnv.lua` in o
 
 Run the tests with `lua tests\run.lua` (add `-q` to show only failures, skips and the summary).
 
+Syntax highlighting
+-------------------
+
+With RadLine's own line editor the command line is coloured as you type:
+
+```
+set RADLINE=2
+```
+
+| Colour | What |
+|--------|------|
+| Green | a command that was found: a program or script in the current folder, on `PATH`, or the path typed |
+| Red | a command that wasn't found |
+| Cyan | an internal command (`dir`, `cd`, `echo` ...), a doskey alias, a keyword (`if` ... `else`, `for` ... `do`) or a `:label` |
+| Blue | an option: `/b`, `-v`, `--name`, and `/out:` `--name=` before a value |
+| White | an existing file or folder, or a wildcard that matches one, relative to the current folder (network paths aren't checked) |
+| Dark yellow | a "quoted string" |
+| Magenta | a variable: `%NAME%`, `!NAME!`, `%1`, `%~dp0`, `%%i` |
+| Yellow | an operator: `&` `&&` `\|` `\|\|` `>` `>>` `<` `2>&1` `(` `)` `@` `^` |
+| Grey | a comment: `rem ...`, `:: ...` |
+
+The background colour is kept. To turn it off: `set RADLINE_HIGHLIGHT=0`.
+The default editor (`RADLINE=1`) isn't coloured: there cmd itself echoes the keys, so RadLine doesn't see them as they are typed.
+
 Auto terminate batch file
 -------------------------
 
