@@ -14,6 +14,7 @@
 #include <wctype.h>
 #include <string>
 #include <vector>
+#include <deque>
 
 namespace
 {
@@ -387,6 +388,33 @@ namespace
             result += L"&(" + QuoteIfFile(post) + L")";
         return true;
     }
+
+    // cmd's "More? " prompt for a command that continues on the next line,
+    // from cmd's message table so it is in the user's language
+    const std::wstring& MorePrompt()
+    {
+        static const std::wstring more = []
+        {
+            const DWORD MSG_MORE = 0x2352;  // cmd.exe's message id
+            std::wstring s;
+            LPWSTR p = nullptr;
+            if (FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
+                    GetModuleHandleW(nullptr), MSG_MORE, 0, reinterpret_cast<LPWSTR>(&p), 0, nullptr) != 0 && p != nullptr)
+            {
+                s = p;
+                LocalFree(p);
+            }
+            // Not a short one line prompt: not cmd, or a version where the id is something else
+            if (s.empty() || s.size() > 32 || s.find_first_of(L"\r\n%") != std::wstring::npos)
+                s = L"More? ";
+            DebugOut(TEXT("RadLine More prompt \"%s\"\n"), s.c_str());
+            return s;
+        }();
+        return more;
+    }
+
+    // RADLINE_PREPOST_LINES=1: lines to give cmd for its next command reads, instead of reading from the console
+    std::deque<std::wstring> g_queuedLines;
 }
 
 WCHAR* FindMaskedChar(WCHAR* s, DWORD nSize, ULONG uMask)
@@ -492,7 +520,8 @@ extern "C" {
 
             bool ismore = false;
             {
-                std::vector<WCHAR> buf(6);
+                const std::wstring& more = MorePrompt();
+                std::vector<WCHAR> buf(more.size());
 
                 const CONSOLE_SCREEN_BUFFER_INFO csbi = GetConsoleScreenBufferInfo(hStdOutput);
                 const COORD pos = Add(csbi.dwCursorPosition, -(SHORT) buf.size(), csbi.dwSize.X);
@@ -500,8 +529,25 @@ extern "C" {
                 DWORD read = 0;
                 ReadConsoleOutputCharacterW(hStdOutput, buf.data(), (DWORD) buf.size(), pos, &read);
 
-                if (wcsncmp(buf.data(), L"More? ", buf.size()) == 0)
+                if (read == buf.size() && wcsncmp(buf.data(), more.c_str(), buf.size()) == 0)
                     ismore = true;
+            }
+
+            // A queued line from RADLINE_PREPOST_LINES: give it to cmd's next command read.
+            // Not to a "More? " read (the rest of a multi-line command comes from the user)
+            // or a "set /p" read (nNumberOfCharsToRead == 1023)
+            if (!g_queuedLines.empty() && !ismore && nNumberOfCharsToRead != 1023)
+            {
+                const std::wstring queued = std::move(g_queuedLines.front());
+                g_queuedLines.pop_front();
+                if (queued.size() < nNumberOfCharsToRead)
+                {
+                    DebugOut(TEXT("RadLine   Queued line %s"), queued.c_str());
+                    WCHAR* const pStr = reinterpret_cast<WCHAR*>(lpBuffer);
+                    wmemcpy_s(pStr, nNumberOfCharsToRead, queued.data(), queued.size());
+                    *lpNumberOfCharsRead = static_cast<DWORD>(queued.size());
+                    return TRUE;
+                }
             }
 
             // Assume first character is the completion character
@@ -683,7 +729,25 @@ extern "C" {
                 const std::wstring_view line(pStr, *lpNumberOfCharsRead);
                 const std::wstring_view eol(L"\r\n");
                 std::wstring wrapped;
-                if ((!pre.empty() || !post.empty()) && pStr[0] != L' ' && pStr[0] != L'('
+                if (GetEnvironmentInt(L"RADLINE_PREPOST_LINES", 0) != 0)
+                {
+                    // Three lines, each read by cmd on its own: "@echo off&pre", the command, "@echo on&post".
+                    // Each is expanded when it runs (%ERRORLEVEL% in post is the command's) and the command
+                    // isn't changed. Echo off stops cmd printing a prompt before the queued lines.
+                    if ((!pre.empty() || !post.empty()) && pStr[0] != L' '
+                        && line.size() > eol.size() && line.compare(line.size() - eol.size(), eol.size(), eol) == 0)
+                    {
+                        const std::wstring first = L"@echo off" + (pre.empty() ? std::wstring() : L"&" + QuoteIfFile(pre)) + std::wstring(eol);
+                        const std::wstring last = L"@echo on" + (post.empty() ? std::wstring() : L"&" + QuoteIfFile(post)) + std::wstring(eol);
+                        if (first.size() < nNumberOfCharsToRead && last.size() < nNumberOfCharsToRead)
+                        {
+                            g_queuedLines.assign({ std::wstring(line), last });
+                            wmemcpy_s(pStr, nNumberOfCharsToRead, first.data(), first.size());
+                            *lpNumberOfCharsRead = static_cast<DWORD>(first.size());
+                        }
+                    }
+                }
+                else if ((!pre.empty() || !post.empty()) && pStr[0] != L' ' && pStr[0] != L'('
                     && line.size() > eol.size() && line.compare(line.size() - eol.size(), eol.size(), eol) == 0
                     && WrapCommand(line.substr(0, line.size() - eol.size()), pre, post, wrapped))
                 {
