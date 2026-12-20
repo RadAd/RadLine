@@ -17,7 +17,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -61,12 +61,18 @@ jobs:
         shell: cmd
         run: call .\package.bat -p:Lua=%GITHUB_WORKSPACE%\Bin\TestLua\lua.exe %TOOLSET_ARG%
 
-      - uses: actions/upload-artifact@v4
+      # Each file is its own artifact, uploaded as it is rather than zipped together, so the run
+      # lists RadLine.zip and RadLineSetup.exe separately (archive: false names it after the file)
+      - uses: actions/upload-artifact@v7
         with:
-          name: RadLine
-          path: |
-            RadLine.zip
-            RadLineSetup.exe
+          path: RadLine.zip
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: RadLineSetup.exe
+          archive: false
           if-no-files-found: error
 
   release:
@@ -76,11 +82,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      # Both artifacts into this folder; skip-decompress keeps RadLine.zip as it is, not unzipped
+      - uses: actions/download-artifact@v8
         with:
-          name: RadLine
+          pattern: RadLine*
+          merge-multiple: true
+          skip-decompress: true
 
       - name: Create the release
         shell: pwsh
