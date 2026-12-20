@@ -3,6 +3,7 @@
 // It takes no arguments: it loads the RadLine.dll beside it into its parent process, which must be a
 // cmd.exe of the same kind (64-bit or 32-bit) as itself, with the DLL's folder as the DLL directory
 // while it loads, so RadLine.dll finds Lua54.dll beside it.
+// It does nothing if its stdin, the cmd's, isn't the console: a cmd reading a file or a pipe has no use for RadLine.
 // It says nothing when RadLine loads; otherwise it says why on stderr and exits with 1.
 
 #include <cstdarg>
@@ -162,6 +163,11 @@ int wmain(int argc, LPCWSTR* argv)
         fputws(L"RadLineInject - loads the RadLine.dll beside it into the cmd that runs it. It takes no arguments.\n", stderr);
         return EXIT_FAILURE;
     }
+
+    // stdin is inherited from the cmd: one reading a file or a pipe never reads the console, where RadLine works
+    DWORD mode;
+    if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode))
+        return EXIT_SUCCESS;
 
     const std::wstring folder = GetProgramFolder();
     if (folder.empty())

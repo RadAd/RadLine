@@ -19,7 +19,8 @@ Install
 Download `RadLineSetup.exe` from the [latest release](https://github.com/RadAd/RadLine/releases/latest) and run it.
 It installs for the current user, to `%APPDATA%\Radsoft\RadLine`, without needing admin rights.
 Its "Load RadLine in every cmd window" option adds RadLine to cmd's `AutoRun` setting (in `HKEY_CURRENT_USER\Software\Microsoft\Command Processor`), keeping anything else there.
-RadLine is then loaded into every cmd, including the `cmd /c` that scripts and programs run.
+RadLine is then loaded into every cmd whose input is the console, including the `cmd /c` that scripts run in a console window,
+but not one whose input is redirected from a file or a pipe.
 Leave the option off if your cmd startup script already loads RadLine.
 Uninstalling takes RadLine out of `AutoRun` again.
 
