@@ -18,12 +18,13 @@
 #ifndef AppVersion
   #define AppVersion GetVersionNumbersString(StageDir + "\AMD64\RadLine.dll")
 #endif
+#define AppGuid "E9C08D25-D95F-4BC6-8AFD-4AA165E1E4DD"
 #ifndef SetupName
   #define SetupName "RadLineSetup"
 #endif
 
 [Setup]
-AppId={{E9C08D25-D95F-4BC6-8AFD-4AA165E1E4DD}
+AppId={{{#AppGuid}}
 AppName=RadLine
 AppVersion={#AppVersion}
 AppVerName=RadLine {#AppVersion}
@@ -67,13 +68,16 @@ const
 // What goes in cmd's AutoRun: RadLineInject.exe from the folder for the kind of cmd, which cmd expands
 // %PROCESSOR_ARCHITECTURE% to (AMD64, or x86 in a 32-bit cmd). "if exist": nothing happens if RadLine is removed
 // some other way; with no build for the cmd (ARM64), cmd says it can't find RadLineInject.exe.
+// In brackets: an "if" takes the rest of the line as what it runs, so without them a command added after this
+// one would only run when RadLine's folder exists.
 function AutoRunCommand: String;
 begin
-  Result := 'if exist "' + ExpandConstant('{app}') + '\" "' + ExpandConstant('{app}') + '\%PROCESSOR_ARCHITECTURE%\RadLineInject.exe"';
+  Result := '(if exist "' + ExpandConstant('{app}') + '\" "' + ExpandConstant('{app}') + '\%PROCESSOR_ARCHITECTURE%\RadLineInject.exe")';
 end;
 
-// Add RadLine's command to cmd's AutoRun, after any other commands there, or take it out (Add = False).
-// The commands there are joined by " & ".
+// Add RadLine's command to cmd's AutoRun, or take it out (Add = False), joined to any other commands there by " & ".
+// It goes first, before the others: one of those can be an "if" (yours, or Clink's), which would take RadLine's
+// command as part of what it runs if RadLine's came after it. The others are left as they are.
 procedure UpdateAutoRun(Add: Boolean);
 var
   Value, Command: String;
@@ -91,7 +95,7 @@ begin
     if Value = '' then
       Value := Command
     else
-      Value := Value + ' & ' + Command;
+      Value := Command + ' & ' + Value;
   end;
   Log('AutoRun now: ' + Value);
   if Value = '' then
@@ -155,6 +159,42 @@ begin
     DeleteOld(Dir, '*.old');
     for N := 0 to GetArrayLength(Names) - 1 do
       MoveAside(Dir + '\' + Names[N]);
+  end;
+end;
+
+// Inno Setup's key for RadLine's entry in installed apps: the AppId, which has braces round the GUID, and _is1.
+// The '{' is separate: ISPP reads "{{#" as an escaped "{#".
+function UninstallKey: String;
+begin
+  Result := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + '{' + '{#AppGuid}' + '}_is1';
+end;
+
+// The version of RadLine installed already, from its entry in installed apps, or '' if there is none.
+// Installed for this user (HKCU), as this installer does, or for all users by some other means (HKLM).
+function InstalledVersion: String;
+begin
+  if not RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Result) then
+    if not RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', Result) then
+      Result := '';
+end;
+
+// Don't install over a newer version without asking. The question defaults to No, which a silent
+// install (/SUPPRESSMSGBOXES) takes: it stops with exit code 1, so a script can't downgrade by accident.
+// The same version, an older one or one whose version can't be read is installed over without asking.
+function InitializeSetup: Boolean;
+var
+  Installed: String;
+  InstalledPacked, NewPacked: Int64;
+begin
+  Result := True;
+  Installed := InstalledVersion;
+  if (Installed = '') or not StrToVersion(Installed, InstalledPacked) or not StrToVersion('{#AppVersion}', NewPacked) then
+    Exit;
+  if ComparePackedVersion(InstalledPacked, NewPacked) > 0 then
+  begin
+    Log('Newer version installed: ' + Installed);
+    Result := SuppressibleMsgBox('RadLine ' + Installed + ' is already installed, which is newer than ' + '{#AppVersion}' + '.'
+      + #13#10#13#10 + 'Install the older version over it?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
   end;
 end;
 

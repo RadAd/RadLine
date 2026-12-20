@@ -207,9 +207,12 @@ function FindFiles(s, e)
         s = "%USERPROFILE%" .. s:sub(2, -1)
     end
 
-    win32.SetEnvironmentVariable("CD", win32.GetCurrentDirectory())
+    -- %CD% is cmd's own, which ExpandEnvironmentStrings doesn't know: set it for the expansion, unless there
+    -- is a CD variable already, which cmd uses instead too (and must be kept)
+    local setcd = win32.GetEnvironmentVariable("CD") == nil
+    if setcd then win32.SetEnvironmentVariable("CD", win32.GetCurrentDirectory()) end
     s = win32.ExpandEnvironmentStrings(s)
-    win32.SetEnvironmentVariable("CD", nil)
+    if setcd then win32.SetEnvironmentVariable("CD", nil) end
 
     local files = {}
     for name, data in win32dir(s) do

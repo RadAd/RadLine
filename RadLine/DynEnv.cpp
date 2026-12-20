@@ -136,6 +136,7 @@ namespace
         {
             bool haveResult = false;
             std::wstring result;
+            bool luaAnswered = false;   // Lua handled the name, ??default included: no default here
             if (!cachedName.empty() && _wcsicmp(cachedName.c_str(), lpName) == 0)
             {
                 result.swap(cachedResult);
@@ -163,6 +164,7 @@ namespace
                     lua_pop(L.get(), 1);
                     ret = 0;
                     SetLastError(ERROR_ENVVAR_NOT_FOUND);
+                    luaAnswered = true;
                 }
                 else
                 {
@@ -181,6 +183,7 @@ namespace
 
             if (haveResult)
             {
+                luaAnswered = true;
                 ret = CopyValue(result, lpBuffer, nSize);
                 if (ret == 0)
                     SetLastError(ERROR_ENVVAR_NOT_FOUND);
@@ -228,11 +231,11 @@ namespace
             }
             else
 #endif
-                if (ret == 0)
+                if (ret == 0 && !luaAnswered)
             {
-                // %name?default%
-                if (const wchar_t* p = wcschr(lpName, L'?'))
-                    ret = CopyValue(p + 1, lpBuffer, nSize);
+                // %name??default%, as RadLine.lua's SplitDefault does, for when the script couldn't be used
+                if (const wchar_t* p = wcsstr(lpName, L"??"))
+                    ret = CopyValue(p + 2, lpBuffer, nSize);
             }
         }
         return ret;

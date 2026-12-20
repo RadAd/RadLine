@@ -376,7 +376,7 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
                 r.end = nr.begin + match.length();
             }
 
-            bool closequote = openquote && list.size() == 1 && r.back() != L'"';
+            bool closequote = openquote && list.size() == 1 && (r.length() == 0 || r.back() != L'"');
             if (closequote)
             {
                 line.insert(r.end, L'\"');
@@ -384,7 +384,7 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
                 ++*i;
             }
 
-            if (list.size() == 1 && match.back() != L'\\' && *i == line.length())
+            if (list.size() == 1 && (match.empty() || match.back() != L'\\') && *i == line.length())
             {
                 refresh = std::min(refresh, line.cend());
                 line += L' ';

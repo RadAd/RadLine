@@ -101,16 +101,16 @@ namespace
         return ok;
     }
 
-    // Whether the module is loaded in the process. A remote thread's exit code is only 32 bits, which cuts a
-    // 64-bit module handle, so the handle LoadLibrary returns can't be relied on: look for the module instead.
-    bool IsRemoteModuleLoaded(HANDLE hProcess, const std::wstring& path)
+    // The paths of the modules loaded in the process
+    std::vector<std::wstring> GetRemoteModulePaths(HANDLE hProcess)
     {
+        std::vector<std::wstring> paths;
         std::vector<HMODULE> modules(256);
         DWORD needed = 0;
         while (true)
         {
             if (!EnumProcessModulesEx(hProcess, modules.data(), (DWORD) (modules.size() * sizeof(HMODULE)), &needed, LIST_MODULES_ALL))
-                return false;
+                return paths;
             if (needed <= modules.size() * sizeof(HMODULE))
                 break;
             modules.resize(needed / sizeof(HMODULE));   // more loaded since: try again
@@ -119,11 +119,64 @@ namespace
 
         for (HMODULE h : modules)
         {
-            WCHAR name[MAX_PATH];
-            if (GetModuleFileNameExW(hProcess, h, name, ARRAYSIZE(name)) != 0 && _wcsicmp(name, path.c_str()) == 0)
-                return true;
+            WCHAR path[MAX_PATH];
+            if (GetModuleFileNameExW(hProcess, h, path, ARRAYSIZE(path)) != 0)
+                paths.emplace_back(path);
         }
+        return paths;
+    }
+
+    // Whether the module is loaded in the process. A remote thread's exit code is only 32 bits, which cuts a
+    // 64-bit module handle, so the handle LoadLibrary returns can't be relied on: look for the module instead.
+    bool IsRemoteModuleLoaded(HANDLE hProcess, const std::wstring& path)
+    {
+        for (const std::wstring& p : GetRemoteModulePaths(hProcess))
+            if (_wcsicmp(p.c_str(), path.c_str()) == 0)
+                return true;
         return false;
+    }
+
+    // The OriginalFilename in a file's version resource, or "" if it has none
+    std::wstring GetOriginalFilename(const std::wstring& path)
+    {
+        DWORD handle = 0;
+        const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &handle);
+        if (size == 0)
+            return std::wstring();
+        std::vector<BYTE> data(size);
+        if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data()))
+            return std::wstring();
+
+        struct Translation { WORD language, codepage; };
+        Translation* translations = nullptr;
+        UINT len = 0;
+        if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", (LPVOID*) &translations, &len) || len < sizeof(Translation))
+            return std::wstring();
+
+        WCHAR block[64];
+        swprintf_s(block, L"\\StringFileInfo\\%04x%04x\\OriginalFilename", translations[0].language, translations[0].codepage);
+        LPCWSTR value = nullptr;
+        if (!VerQueryValueW(data.data(), block, (LPVOID*) &value, &len) || len == 0)
+            return std::wstring();
+        return value;
+    }
+
+    // The path of a RadLine.dll loaded in the process, from wherever, or "". By its version resource, as the file
+    // can have been renamed: the installer moves one that is in use aside, to %TEMP%\RadLine-...-RadLine.dll.old.
+    // Only modules with RadLine in their name are read.
+    std::wstring FindRadLine(HANDLE hProcess)
+    {
+        for (const std::wstring& p : GetRemoteModulePaths(hProcess))
+        {
+            std::wstring name = PathFindFileNameW(p.c_str());
+            CharLowerBuffW(&name[0], (DWORD) name.size());
+            if (name.find(L"radline") == std::wstring::npos)
+                continue;
+            const std::wstring original = GetOriginalFilename(p);
+            if (_wcsicmp(original.c_str(), L"RadLine.dll") == 0 || (original.empty() && name == L"radline.dll"))
+                return p;
+        }
+        return std::wstring();
     }
 
     class VirtualAllocDeleter
@@ -198,8 +251,10 @@ int wmain(int argc, LPCWSTR* argv)
     if (IsWow64(hProcess.get()) != IsWow64(GetCurrentProcess()))
         return Fail(L"This cmd is %s: use the %s RadLineInject.exe", IsWow64(hProcess.get()) ? L"32-bit" : L"64-bit", IsWow64(hProcess.get()) ? L"32-bit" : L"64-bit");
 
-    if (IsRemoteModuleLoaded(hProcess.get(), dll))
-        return Fail(L"RadLine is already loaded");
+    // From here or elsewhere: two RadLines would both hook cmd
+    const std::wstring already = FindRadLine(hProcess.get());
+    if (!already.empty())
+        return Fail(L"RadLine is already loaded: %s", already.c_str());
 
     // The DLL's path and its folder, in the cmd: the folder is the same string cut at its last backslash
     const size_t size = (dll.size() + 1) * sizeof(WCHAR);

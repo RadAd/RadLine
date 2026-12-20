@@ -702,16 +702,23 @@ extern "C" {
                 }
                 else if (cChar == ('e' - 'a' + 1))
                 {
-                    wchar_t CurrentDirectory[MAX_PATH] = L"";
-                    GetCurrentDirectoryW(CurrentDirectory);
-                    SetEnvironmentVariableW(L"CD", CurrentDirectory);
+                    // %CD% is cmd's own, which ExpandEnvironmentStrings doesn't know: set it for the expansion, unless
+                    // there is a CD variable already, which cmd uses instead too (and must be kept)
+                    const bool setCD = GetEnvironmentVariableW(L"CD", nullptr, 0) == 0;
+                    if (setCD)
+                    {
+                        wchar_t CurrentDirectory[MAX_PATH] = L"";
+                        GetCurrentDirectoryW(CurrentDirectory);
+                        SetEnvironmentVariableW(L"CD", CurrentDirectory);
+                    }
 
                     pStr[*lpNumberOfCharsRead] = L'\0';
                     const DWORD len = ExpandEnvironmentStrings(pStr, nNumberOfCharsToRead);
                     // If it doesn't fit leave the line unchanged
                     LocalInputControl.nInitialChars = len != 0 ? len : *lpNumberOfCharsRead;
 
-                    SetEnvironmentVariableW(L"CD", nullptr);
+                    if (setCD)
+                        SetEnvironmentVariableW(L"CD", nullptr);
 
                     if (CursorOffset != 0)
                         SetConsoleCursorPosition(hStdOutput, startpos);
