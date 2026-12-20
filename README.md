@@ -127,6 +127,11 @@ RadLine replaces cmd's own line editor with its own, which adds syntax highlight
 | Alt+F7 | clear the history |
 | Tab, Ctrl+E | [complete, expand variables](#command-line-completion) |
 
+The readline (bash) keys for the same things work too: Ctrl+A (Home), Ctrl+B and Ctrl+F (Left, Right),
+Alt+B and Alt+F (a word left or right), Ctrl+P and Ctrl+N (Up, Down), Ctrl+H (Backspace), Ctrl+D (Delete),
+Ctrl+W and Alt+Backspace (delete the word before), Alt+D (delete the word after), Ctrl+U and Ctrl+K (delete to the start or end).
+Ctrl+E stays expand variables.
+
 ### Syntax highlighting
 
 The command line is coloured as you type:
