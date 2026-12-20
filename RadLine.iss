@@ -18,6 +18,10 @@
 #ifndef AppVersion
   #define AppVersion GetVersionNumbersString(StageDir + "\AMD64\RadLine.dll")
 #endif
+; The version as people see it, e.g. "0.3.0.0 beta": AppVersion stays numbers, to compare with an installed one
+#ifndef AppTextVersion
+  #define AppTextVersion GetStringFileInfo(StageDir + "\AMD64\RadLine.dll", "ProductVersion")
+#endif
 #define AppGuid "E9C08D25-D95F-4BC6-8AFD-4AA165E1E4DD"
 #ifndef SetupName
   #define SetupName "RadLineSetup"
@@ -27,12 +31,14 @@
 AppId={{{#AppGuid}}
 AppName=RadLine
 AppVersion={#AppVersion}
-AppVerName=RadLine {#AppVersion}
+AppVerName=RadLine {#AppTextVersion}
 AppPublisher=RadSoft
 AppPublisherURL=https://github.com/RadAd/RadLine
 AppSupportURL=https://github.com/RadAd/RadLine/issues
 AppUpdatesURL=https://github.com/RadAd/RadLine/releases
 VersionInfoVersion={#AppVersion}
+VersionInfoTextVersion={#AppTextVersion}
+VersionInfoProductTextVersion={#AppTextVersion}
 DefaultDirName={userappdata}\Radsoft\RadLine
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
