@@ -175,6 +175,11 @@ The line it outputs replaces the command line. For example, with [fzf](https://g
 ```
 set RAD_HISTORY_PIPE=fzf --tac
 ```
+The program gets the current line in `RAD_LINE`, and `%RAD_LINE%` in the command is replaced with it when F7 runs it,
+so fzf can start searching for what has been typed (in a batch file, write `%%RAD_LINE%%`):
+```
+set RAD_HISTORY_PIPE=fzf --tac --query="%RAD_LINE%"
+```
 
 Auto terminate batch file
 -------------------------
