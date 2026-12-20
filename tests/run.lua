@@ -273,6 +273,9 @@ io.write(tostring(FindPotential({ "echo", "x" }, 2)[1]), " ", tostring(GetEnviro
         local key = tostring(os.time()) .. tostring(os.clock())     -- a fresh cache entry
         local a = CachedCmdOutput(cmd, 60, key)[1]
         local b = CachedCmdOutput(cmd, 60, key)[1]
+        -- A fast machine runs all three in the same 10 ms, when %TIME% is the same: wait for it to change
+        local t0 = win32.GetTickCount()
+        while win32.GetTickCount() - t0 < 30 do end
         local c = CachedCmdOutput(cmd, 0, key)[1]                   -- expired: runs again
         return a == b and a ~= c, "first " .. tostring(a) .. ", cached " .. tostring(b) .. ", expired " .. tostring(c)
     end },
