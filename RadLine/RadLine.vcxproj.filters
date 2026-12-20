@@ -19,6 +19,7 @@
     <ClInclude Include="RadLineReadConsole.h" />
     <ClInclude Include="LuaUtils.h" />
     <ClInclude Include="resource.h" />
+    <ClInclude Include="..\Version.h" />
     <ClInclude Include="DynEnv.h" />
     <ClInclude Include="Highlight.h" />
     <ClInclude Include="StringUtils.h" />

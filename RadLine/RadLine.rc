@@ -8,6 +8,7 @@
 // Generated from the TEXTINCLUDE 2 resource.
 //
 #include "winres.h"
+#include "..\Version.h"
 
 /////////////////////////////////////////////////////////////////////////////
 #undef APSTUDIO_READONLY_SYMBOLS
@@ -33,6 +34,7 @@ END
 2 TEXTINCLUDE 
 BEGIN
     "#include ""winres.h""\r\n"
+    "#include ""..\\Version.h""\r\n"
     "\0"
 END
 
@@ -61,8 +63,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_AUS
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,3,0,0
- PRODUCTVERSION 0,3,0,0
+ FILEVERSION RADLINE_VERSION
+ PRODUCTVERSION RADLINE_VERSION
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -79,12 +81,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "RadSoft"
             VALUE "FileDescription", "Improved command line completion for cmd.exe"
-            VALUE "FileVersion", "0.3.0.0"
+            VALUE "FileVersion", RADLINE_VERSION_STRING
             VALUE "InternalName", "RadLine.dll"
             VALUE "LegalCopyright", "Copyright (C) 2024"
             VALUE "OriginalFilename", "RadLine.dll"
             VALUE "ProductName", "RadLine"
-            VALUE "ProductVersion", "0.3.0.0"
+            VALUE "ProductVersion", RADLINE_VERSION_STRING
         END
     END
     BLOCK "VarFileInfo"

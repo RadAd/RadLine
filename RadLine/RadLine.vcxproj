@@ -207,6 +207,7 @@
     <ClInclude Include="LuaUtils.h" />
     <ClInclude Include="RadLineReadConsole.h" />
     <ClInclude Include="resource.h" />
+    <ClInclude Include="..\Version.h" />
     <ClInclude Include="StringUtils.h" />
     <ClInclude Include="WinHelpers.h" />
   </ItemGroup>

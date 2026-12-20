@@ -3,4 +3,10 @@
   <ItemGroup>
     <ClCompile Include="RadLineInject.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="RadLineInject.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\Version.h" />
+  </ItemGroup>
 </Project>
