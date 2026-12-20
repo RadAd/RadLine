@@ -5,6 +5,7 @@
 #include "Debug.h"
 #include "RadLineReadConsole.h"
 #include "DynEnv.h"
+#include "ChildEnv.h"
 #include <MinHook.h>
 
 HMODULE g_hModule = NULL;
@@ -27,6 +28,8 @@ BOOL APIENTRY DllMain(HMODULE hModule,
     } hooks[] = {
         { TEXT("KernelBase.dll"),   "ReadConsoleW",             ReadConsoleW,               RadLineReadConsoleW,        (LPVOID*) &pOrigReadConsoleW },
         { TEXT("KernelBase.dll"),   "GetEnvironmentVariableW",  GetEnvironmentVariableW,    RadGetEnvironmentVariableW, (LPVOID*) &pOrigGetEnvironmentVariableW },
+        { TEXT("KernelBase.dll"),   "CreateProcessW",           CreateProcessW,             RadCreateProcessW,          (LPVOID*) &pOrigCreateProcessW },
+        { TEXT("KernelBase.dll"),   "CreateProcessAsUserW",     CreateProcessAsUserW,       RadCreateProcessAsUserW,    (LPVOID*) &pOrigCreateProcessAsUserW },
     };
 
     switch (ul_reason_for_call)

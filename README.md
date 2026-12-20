@@ -43,7 +43,8 @@ How it works
 `RadLineInject.exe` loads the `RadLine.dll` beside it into the `cmd.exe` that runs it.
 
 On startup `RadLine.dll` replaces the `ReadConsole` function with its own, so it sees each command line as it is read,
-and the `GetEnvironmentVariable` function, to add dynamic environment variables.
+and the `GetEnvironmentVariable` function, to add dynamic environment variables,
+and the `CreateProcess` functions, to keep [private variables](#private-variables) from the programs cmd starts.
 
 Settings
 --------
@@ -55,6 +56,7 @@ RadLine is set up with environment variables:
 | `RADLINE` | `2` | `0` off, `1` cmd's own line editor, `2` RadLine's own line editor |
 | `RADLINE_HIGHLIGHT` | `1` | `0` turns off [syntax highlighting](#syntax-highlighting) |
 | `RADLINE_TILDE` | `1` | `0` turns off [expanding `~`](#expand-tilde) |
+| `RADLINE_PRIVATE_PREFIX` | `_;RADLINE` | [variables beginning with these](#private-variables) aren't passed to the programs cmd starts |
 | `RADLINE_AUTO_TERMINATE_BATCH` | `0` | `1` [answers `Terminate batch job (Y/N)?`](#auto-terminate-batch-file) |
 | `RADLINE_PRE` | | a command to [run before each command](#pre-and-post-command-execution) |
 | `RADLINE_POST` | | a command to [run after each command](#pre-and-post-command-execution) |
@@ -185,6 +187,32 @@ Expand tilde
 
 A `~` at the start of an argument, followed by `\`, a space, a quote or the end of the line, is expanded to `%USERPROFILE%`.
 For example `dir ~\Documents`. To turn it off: `set RADLINE_TILDE=0`.
+
+Private variables
+-----------------
+
+Variables whose names begin with `_`, and RadLine's own settings (`RADLINE`, `RADLINE_...`), belong to cmd:
+the programs it starts don't get them. Use them for your own batch files and settings, e.g. `set _PROJECT=C:\work`,
+without them reaching every program, or another cmd, that you run. Other variables are passed on as usual.
+
+`RADLINE_PRIVATE_PREFIX` lists the beginnings, separated by `;`, in any case. It is `_;RADLINE` when it isn't set:
+- `set RADLINE_PRIVATE_PREFIX=_;RADLINE;MY_` also keeps `MY_...` variables in cmd
+- `set RADLINE_PRIVATE_PREFIX=_` passes the `RADLINE` settings on
+- `set RADLINE_PRIVATE_PREFIX=;` passes every variable on
+
+The cmds that cmd starts to do part of its own work do get them, so these see them:
+- the cmd that `for /f` runs its `('command')` in: `for /f %a in ('set _') do ...`, and a program run that way
+- the cmd that runs a cmd command on either side of a pipe: `set _ | findstr _`, `echo hello | set _`
+
+A program on either side of a pipe, e.g. the `findstr`, doesn't.
+
+Some programs read a variable beginning with `_`, e.g. `_NT_SYMBOL_PATH` for the debuggers, `_CL_` for the
+compiler and `_JAVA_OPTIONS` for Java: to pass them on, leave `_` out, e.g. `set RADLINE_PRIVATE_PREFIX=RADLINE`.
+A program cmd opens through Windows, e.g. a document or one that runs as administrator, gets every variable.
+
+A cmd you start from cmd, e.g. `cmd` or a `.bat` run with `cmd /c`, doesn't get the `RADLINE` settings either:
+if AutoRun loads RadLine into it, it starts with the defaults, even for settings saved in Windows' own
+environment variables, until you set them in it. Leave `RADLINE` out of `RADLINE_PRIVATE_PREFIX` to pass them on.
 
 Pre and post command execution
 ------------------------------

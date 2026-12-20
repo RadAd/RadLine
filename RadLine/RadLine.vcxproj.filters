@@ -6,6 +6,7 @@
     <ClCompile Include="Completion.cpp" />
     <ClCompile Include="RadLineReadConsole.cpp" />
     <ClCompile Include="Debug.cpp" />
+    <ClCompile Include="ChildEnv.cpp" />
     <ClCompile Include="DynEnv.cpp" />
     <ClCompile Include="Highlight.cpp" />
     <ClCompile Include="PipeThread.cpp" />
@@ -20,6 +21,7 @@
     <ClInclude Include="LuaUtils.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="..\Version.h" />
+    <ClInclude Include="ChildEnv.h" />
     <ClInclude Include="DynEnv.h" />
     <ClInclude Include="Highlight.h" />
     <ClInclude Include="StringUtils.h" />
