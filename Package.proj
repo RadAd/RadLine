@@ -21,10 +21,12 @@
   failed run leaves neither behind.
 
   Properties:
-    Configuration  Release (default) or Debug. Not Release adds it to the zip name.
+    Configuration  Release (default) or Debug. Not Release adds it to the zip and installer names.
     Platforms      x64;Win32 (default), or one of them
     Lua            a 64-bit lua.exe: runs tests\run.lua against the staged x64 files before zipping
     BuildTarget    Rebuild (default), or Build to reuse the existing build
+    Installer      false to skip RadLineSetup.exe, made with Inno Setup 6 if it is installed (see RadLine.iss)
+    Iscc           Inno Setup's ISCC.exe, if it isn't found from the registry
 -->
 <Project DefaultTargets="Package" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
@@ -57,11 +59,14 @@
       <ZipName>RadLine</ZipName>
       <ZipName Condition="'$(Configuration)' != 'Release'">$(ZipName)$(Configuration)</ZipName>
       <ZipFile>$(RootDir)$(ZipName).zip</ZipFile>
+      <SetupName>RadLineSetup</SetupName>
+      <SetupName Condition="'$(Configuration)' != 'Release'">$(SetupName)$(Configuration)</SetupName>
+      <SetupFile>$(RootDir)$(SetupName).exe</SetupFile>
     </PropertyGroup>
 
     <!-- First, so a build or test failure doesn't leave the last run's package looking current -->
     <RemoveDir Directories="$(StageDir)" />
-    <Delete Files="$(ZipFile)" />
+    <Delete Files="$(ZipFile);$(SetupFile)" />
 
     <!-- One call per platform: different global properties, so each builds -->
     <MSBuild Projects="$(MSBuildThisFileFullPath)" Targets="BuildPlatform"
@@ -116,6 +121,24 @@
     <Copy SourceFiles="@(_PackageEnv)" DestinationFolder="$(StageDir)Env\%(RecursiveDir)" />
     <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ZipFile)" Overwrite="true" />
     <Message Importance="high" Text="Created $(ZipFile)" />
+
+    <!-- The installer, from the staged files (RadLine.iss has the details): if Inno Setup 6 is installed,
+         for this user or all users, and both builds are packaged. Installer=false skips it. -->
+    <PropertyGroup>
+      <_HasWin32 Condition="'%(_PackagePlatform.Identity)' == 'Win32'">true</_HasWin32>
+      <_InnoDir>$([MSBuild]::GetRegistryValueFromView('HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'InstallLocation', null, RegistryView.Registry64, RegistryView.Registry32))</_InnoDir>
+      <_InnoDir Condition="'$(_InnoDir)' == ''">$([MSBuild]::GetRegistryValueFromView('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'InstallLocation', null, RegistryView.Registry64, RegistryView.Registry32))</_InnoDir>
+      <Iscc Condition="'$(Iscc)' == '' and '$(_InnoDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(_InnoDir)'))ISCC.exe</Iscc>
+      <MakeInstaller>false</MakeInstaller>
+      <MakeInstaller Condition="'$(Installer)' != 'false' and '$(_HasX64)' == 'true' and '$(_HasWin32)' == 'true' and '$(Iscc)' != '' and Exists('$(Iscc)')">true</MakeInstaller>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(Installer)' != 'false' and !$(MakeInstaller) and ('$(_HasX64)' != 'true' or '$(_HasWin32)' != 'true')"
+             Text="No installer: it needs both builds" />
+    <Message Importance="high" Condition="'$(Installer)' != 'false' and !$(MakeInstaller) and '$(_HasX64)' == 'true' and '$(_HasWin32)' == 'true'"
+             Text="No installer: Inno Setup 6 isn't installed (or give its ISCC.exe as -p:Iscc=)" />
+    <Exec Condition="$(MakeInstaller)"
+          Command="&quot;$(Iscc)&quot; /Q &quot;/DConfiguration=$(Configuration)&quot; &quot;/DSetupName=$(SetupName)&quot; &quot;$(RootDir)RadLine.iss&quot;" />
+    <Message Importance="high" Condition="$(MakeInstaller)" Text="Created $(SetupFile)" />
   </Target>
 
   <Target Name="BuildPlatform">

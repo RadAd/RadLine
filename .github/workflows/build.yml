@@ -47,6 +47,16 @@ jobs:
           cl /nologo /O2 /W4 /I Lua tests\luahost.c Lua\Binx64\Lua54.lib /Fe:Bin\TestLua\lua.exe /Fo:Bin\TestLua\ || exit /b 1
           copy Lua\Binx64\Lua54.dll Bin\TestLua\
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          # For RadLineSetup.exe: Package.proj finds it from the registry
+          $key = "Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+          if (-not (Test-Path "HKLM:\SOFTWARE\$key") -and -not (Test-Path "HKLM:\SOFTWARE\WOW6432Node\$key")) {
+              choco install innosetup -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Build, test and package
         shell: cmd
         run: call .\package.bat -p:Lua=%GITHUB_WORKSPACE%\Bin\TestLua\lua.exe %TOOLSET_ARG%
@@ -56,6 +66,7 @@ jobs:
           name: RadLine
           path: |
             RadLine.zip
+            RadLineSetup.exe
           if-no-files-found: error
 
   release:
@@ -76,5 +87,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" RadLine.zip --title "${{ github.ref_name }}" --generate-notes
+          gh release create "${{ github.ref_name }}" RadLine.zip RadLineSetup.exe --title "${{ github.ref_name }}" --generate-notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

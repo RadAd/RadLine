@@ -1,0 +1,171 @@
+; Inno Setup script for RadLine's installer, RadLineSetup.exe.
+; Package.proj (package.bat) builds it after staging the package, if Inno Setup 6 is installed.
+; By hand, after package.bat:
+;   iscc RadLine.iss                          from Bin\Package\Release\
+;   iscc /DConfiguration=Debug RadLine.iss    from Bin\Package\Debug\
+;
+; It installs the package as it is (the scripts, and AMD64\ and x86\ with each build's binaries)
+; for the current user, to %APPDATA%\Radsoft\RadLine as the README describes: no admin rights needed.
+; The "autorun" task adds InjectRadLine.bat to cmd's AutoRun (HKCU), so RadLine loads in every cmd.
+
+#ifndef Configuration
+  #define Configuration "Release"
+#endif
+#define StageDir AddBackslash(SourcePath) + "Bin\Package\" + Configuration
+#if !FileExists(StageDir + "\AMD64\RadLine.dll") || !FileExists(StageDir + "\x86\RadLine.dll")
+  #error Package both builds first (package.bat): the installer is made from Bin\Package\<Configuration>
+#endif
+#ifndef AppVersion
+  #define AppVersion GetVersionNumbersString(StageDir + "\AMD64\RadLine.dll")
+#endif
+#ifndef SetupName
+  #define SetupName "RadLineSetup"
+#endif
+
+[Setup]
+AppId={{E9C08D25-D95F-4BC6-8AFD-4AA165E1E4DD}
+AppName=RadLine
+AppVersion={#AppVersion}
+AppVerName=RadLine {#AppVersion}
+AppPublisher=RadSoft
+AppPublisherURL=https://github.com/RadAd/RadLine
+AppSupportURL=https://github.com/RadAd/RadLine/issues
+AppUpdatesURL=https://github.com/RadAd/RadLine/releases
+VersionInfoVersion={#AppVersion}
+DefaultDirName={userappdata}\Radsoft\RadLine
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+OutputDir={#SourcePath}
+OutputBaseFilename={#SetupName}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayName=RadLine
+; Open cmd windows have RadLine.dll loaded: they aren't closed, the DLLs are moved aside instead (see MoveAside)
+CloseApplications=no
+RestartApplications=no
+
+[Tasks]
+Name: autorun; Description: "Load RadLine in every cmd window (adds it to cmd's AutoRun)"
+
+[Files]
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Run]
+Filename: "{app}\README.md"; Description: "View the README"; Flags: postinstall shellexec skipifsilent unchecked nowait
+
+[Code]
+const
+  CmdKey = 'Software\Microsoft\Command Processor';
+
+// What goes in cmd's AutoRun. "if exist": nothing happens if RadLine is removed some other way.
+function AutoRunCommand: String;
+var
+  Bat: String;
+begin
+  Bat := '"' + ExpandConstant('{app}') + '\InjectRadLine.bat"';
+  Result := 'if exist ' + Bat + ' call ' + Bat;
+end;
+
+// Add RadLine's command to cmd's AutoRun, after any other commands there, or take it out (Add = False).
+// The commands there are joined by " & ".
+procedure UpdateAutoRun(Add: Boolean);
+var
+  Value, Command: String;
+begin
+  Command := AutoRunCommand;
+  if not RegQueryStringValue(HKCU, CmdKey, 'AutoRun', Value) then
+    Value := '';
+  Log('AutoRun was: ' + Value);
+  StringChangeEx(Value, ' & ' + Command, '', True);
+  StringChangeEx(Value, Command + ' & ', '', True);
+  if Value = Command then
+    Value := '';
+  if Add then
+  begin
+    if Value = '' then
+      Value := Command
+    else
+      Value := Value + ' & ' + Command;
+  end;
+  Log('AutoRun now: ' + Value);
+  if Value = '' then
+    RegDeleteValue(HKCU, CmdKey, 'AutoRun')
+  else if not RegWriteStringValue(HKCU, CmdKey, 'AutoRun', Value) then
+    Log('Could not write AutoRun');
+end;
+
+// RadLine.dll and the DLLs it loads are in use in every cmd window that has RadLine loaded, so they can't be
+// replaced or deleted. A DLL in use can be renamed though: move it out of the way, to the temp folder
+// (or beside itself, if that's on another drive). Open cmd windows keep using the old one until they close.
+procedure MoveAside(FileName: String);
+var
+  Unique, Target: String;
+begin
+  if not FileExists(FileName) or DeleteFile(FileName) then
+    Exit;
+  Unique := GetDateTimeString('yyyymmddhhnnss', #0, #0) + '-' + IntToStr(Random(1000000));
+  Target := AddBackslash(GetTempDir) + 'RadLine-' + Unique + '-' + ExtractFileName(FileName) + '.old';
+  if RenameFile(FileName, Target) then
+    Exit;
+  Target := FileName + '.' + Unique + '.old';
+  if not RenameFile(FileName, Target) then
+    Log('Could not move aside ' + FileName);
+end;
+
+// Moved aside by an earlier install or uninstall: delete the ones no longer in use.
+// A cmd window still using one keeps it, until the next install.
+procedure DeleteOld(Dir, Pattern: String);
+var
+  FindRec: TFindRec;
+begin
+  if FindFirst(Dir + '\' + Pattern, FindRec) then
+  try
+    repeat
+      DeleteFile(Dir + '\' + FindRec.Name);
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+procedure MoveAsideBinaries;
+var
+  Archs, Names: TArrayOfString;
+  A, N: Integer;
+  Dir: String;
+begin
+  SetArrayLength(Archs, 2);
+  Archs[0] := 'AMD64';
+  Archs[1] := 'x86';
+  SetArrayLength(Names, 4);
+  Names[0] := 'RadLine.dll';
+  Names[1] := 'Lua54.dll';
+  Names[2] := 'lrwin32.dll';
+  Names[3] := 'RLoadDll.exe';
+  DeleteOld(RemoveBackslash(GetTempDir), 'RadLine-*.old');
+  for A := 0 to GetArrayLength(Archs) - 1 do
+  begin
+    Dir := ExpandConstant('{app}') + '\' + Archs[A];
+    DeleteOld(Dir, '*.old');
+    for N := 0 to GetArrayLength(Names) - 1 do
+      MoveAside(Dir + '\' + Names[N]);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    MoveAsideBinaries
+  else if CurStep = ssPostInstall then
+    UpdateAutoRun(WizardIsTaskSelected('autorun'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    UpdateAutoRun(False);
+    MoveAsideBinaries;
+  end;
+end;
