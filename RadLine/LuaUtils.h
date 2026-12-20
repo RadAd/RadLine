@@ -86,7 +86,8 @@ inline std::vector<std::wstring> LuaPopVectorOfStrings(lua_State* lua)
     check(lua_istable(lua, -1), "table expected");
     // TODO Check indexes are integers and not strings
     std::vector<std::wstring> vs;
-    size_t len = lua_rawlen(lua, -1);
+    // lua_rawlen is 64-bit in a 32-bit build too, but a table in memory can't have more entries than size_t counts
+    const size_t len = static_cast<size_t>(lua_rawlen(lua, -1));
     vs.reserve(len);
     for (size_t i = 1; i <= len; ++i)
     {
