@@ -7,7 +7,7 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RadLine", "RadLine\RadLine.
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libMinHook", "minhook\build\VC18\libMinHook.vcxproj", "{F142A341-5EE0-442D-A15F-98AE9B48DBAE}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RLoadDll", "RLoadDll\RLoadDll.vcxproj", "{E9786D32-FEDA-4704-A8A2-80997DB70D6D}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RadLineInject", "RadLineInject\RadLineInject.vcxproj", "{E9786D32-FEDA-4704-A8A2-80997DB70D6D}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RadReadConsole", "RadReadConsole\RadReadConsole.vcxproj", "{5634FF67-DFD0-45B3-9D43-A3E9D8E3D108}"
 EndProject

@@ -51,9 +51,6 @@
     <CopyFileToFolders Include="..\Utils.lua">
       <Filter>Scripts</Filter>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\InjectRadLine.bat">
-      <Filter>Scripts</Filter>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\Completions\bat.lua">
       <Filter>Scripts\Completions</Filter>
     </CopyFileToFolders>

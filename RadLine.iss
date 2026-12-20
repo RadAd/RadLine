@@ -6,7 +6,7 @@
 ;
 ; It installs the package as it is (the scripts, and AMD64\ and x86\ with each build's binaries)
 ; for the current user, to %APPDATA%\Radsoft\RadLine as the README describes: no admin rights needed.
-; The "autorun" task adds InjectRadLine.bat to cmd's AutoRun (HKCU), so RadLine loads in every cmd.
+; The "autorun" task adds RadLineInject.exe to cmd's AutoRun (HKCU), so RadLine loads in every cmd.
 
 #ifndef Configuration
   #define Configuration "Release"
@@ -48,6 +48,12 @@ RestartApplications=no
 [Tasks]
 Name: autorun; Description: "Load RadLine in every cmd window (adds it to cmd's AutoRun)"
 
+[InstallDelete]
+; Left by a zip install from before: RLoadDll.exe is now RadLineInject.exe, which runs without InjectRadLine.bat
+Type: files; Name: "{app}\AMD64\RLoadDll.exe"
+Type: files; Name: "{app}\x86\RLoadDll.exe"
+Type: files; Name: "{app}\InjectRadLine.bat"
+
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -58,13 +64,12 @@ Filename: "{app}\README.md"; Description: "View the README"; Flags: postinstall 
 const
   CmdKey = 'Software\Microsoft\Command Processor';
 
-// What goes in cmd's AutoRun. "if exist": nothing happens if RadLine is removed some other way.
+// What goes in cmd's AutoRun: RadLineInject.exe from the folder for the kind of cmd, which cmd expands
+// %PROCESSOR_ARCHITECTURE% to (AMD64, or x86 in a 32-bit cmd). "if exist": nothing happens if RadLine is removed
+// some other way; with no build for the cmd (ARM64), cmd says it can't find RadLineInject.exe.
 function AutoRunCommand: String;
-var
-  Bat: String;
 begin
-  Bat := '"' + ExpandConstant('{app}') + '\InjectRadLine.bat"';
-  Result := 'if exist ' + Bat + ' call ' + Bat;
+  Result := 'if exist "' + ExpandConstant('{app}') + '\" "' + ExpandConstant('{app}') + '\%PROCESSOR_ARCHITECTURE%\RadLineInject.exe"';
 end;
 
 // Add RadLine's command to cmd's AutoRun, after any other commands there, or take it out (Add = False).
@@ -142,7 +147,7 @@ begin
   Names[0] := 'RadLine.dll';
   Names[1] := 'Lua54.dll';
   Names[2] := 'lrwin32.dll';
-  Names[3] := 'RLoadDll.exe';
+  Names[3] := 'RadLineInject.exe';
   DeleteOld(RemoveBackslash(GetTempDir), 'RadLine-*.old');
   for A := 0 to GetArrayLength(Archs) - 1 do
   begin

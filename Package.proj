@@ -7,8 +7,8 @@
 
   The zip has the scripts at the top, shared by both builds, and each build's binaries in a folder
   named as %PROCESSOR_ARCHITECTURE% is in a cmd of that build, so one startup line picks the right one:
-    InjectRadLine.bat, RadLine.lua, Utils.lua, README.md, Completions\, Env\
-    AMD64\   RadLine.dll, RLoadDll.exe, Lua54.dll, lrwin32.dll    x64
+    RadLine.lua, Utils.lua, README.md, Completions\, Env\
+    AMD64\   RadLine.dll, RadLineInject.exe, Lua54.dll, lrwin32.dll    x64
     x86\     the same                                             Win32
   RadLine.dll finds the scripts in the folder above its own (see GetRadLineInstallFolder).
 
@@ -74,10 +74,10 @@
 
     <!-- Listed, not globbed from the output folders, which can hold files from earlier builds -->
     <ItemGroup>
-      <_PackageBinary Include="%(_PackagePlatform.BinDir)RadLine.dll;%(_PackagePlatform.BinDir)RLoadDll.exe;%(_PackagePlatform.BinDir)Lua54.dll;%(_PackagePlatform.BinDir)lrwin32.dll">
+      <_PackageBinary Include="%(_PackagePlatform.BinDir)RadLine.dll;%(_PackagePlatform.BinDir)RadLineInject.exe;%(_PackagePlatform.BinDir)Lua54.dll;%(_PackagePlatform.BinDir)lrwin32.dll">
         <Arch>%(_PackagePlatform.Arch)</Arch>
       </_PackageBinary>
-      <_PackageFile Include="$(RootDir)RadLine.lua;$(RootDir)Utils.lua;$(RootDir)InjectRadLine.bat;$(RootDir)README.md" />
+      <_PackageFile Include="$(RootDir)RadLine.lua;$(RootDir)Utils.lua;$(RootDir)README.md" />
       <_PackageCompletion Include="$(RootDir)Completions\**\*.lua" />
       <_PackageEnv Include="$(RootDir)Env\**\*.lua" />
     </ItemGroup>

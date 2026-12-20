@@ -1,0 +1,228 @@
+// RadLineInject: loads RadLine into the cmd that runs it.
+//   "%APPDATA%\Radsoft\RadLine\%PROCESSOR_ARCHITECTURE%\RadLineInject.exe"     in the cmd to load RadLine into
+// It takes no arguments: it loads the RadLine.dll beside it into its parent process, which must be a
+// cmd.exe of the same kind (64-bit or 32-bit) as itself, with the DLL's folder as the DLL directory
+// while it loads, so RadLine.dll finds Lua54.dll beside it.
+// It says nothing when RadLine loads; otherwise it says why on stderr and exits with 1.
+
+#include <cstdarg>
+#include <cstdio>
+#include <Windows.h>
+#include <winternl.h>
+#include <Shlwapi.h>
+#include <Psapi.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace
+{
+    // Should be the same as PROCESS_BASIC_INFORMATION
+    struct PROCESS_BASIC_INFORMATION_X
+    {
+        NTSTATUS ExitStatus;
+        PPEB PebBaseAddress;
+        ULONG_PTR AffinityMask;
+        LONG BasePriority;
+        HANDLE UniqueProcessId;
+        HANDLE InheritedFromUniqueProcessId;
+    };
+
+    DWORD GetParentProcessId()
+    {
+        PROCESS_BASIC_INFORMATION_X pbi = {};
+        ULONG ulRetLen = 0;
+        const NTSTATUS ntStatus = NtQueryInformationProcess(GetCurrentProcess(), ProcessBasicInformation, &pbi, sizeof(PROCESS_BASIC_INFORMATION), &ulRetLen);
+        return ntStatus == 0 ? (DWORD) (INT_PTR) pbi.InheritedFromUniqueProcessId : 0;
+    }
+
+    int Fail(LPCWSTR format, ...)
+    {
+        fputws(L"RadLineInject: ", stderr);
+        va_list args;
+        va_start(args, format);
+        vfwprintf(stderr, format, args);
+        va_end(args);
+        fputws(L"\n", stderr);
+        return EXIT_FAILURE;
+    }
+
+    // The folder this program is in, with a trailing backslash
+    std::wstring GetProgramFolder()
+    {
+        std::vector<WCHAR> path(MAX_PATH);
+        while (true)
+        {
+            const DWORD len = GetModuleFileNameW(NULL, path.data(), (DWORD) path.size());
+            if (len == 0)
+                return std::wstring();
+            if (len < path.size())
+                break;
+            path.resize(path.size() * 2);
+        }
+        PathRemoveFileSpecW(path.data());
+        return std::wstring(path.data()) + L'\\';
+    }
+
+    bool IsWow64(HANDLE hProcess)
+    {
+        BOOL bWow64 = FALSE;
+        return IsWow64Process(hProcess, &bWow64) && bWow64;
+    }
+
+    // Runs a kernel32 function in the process, with one argument, and returns the thread's exit code: its result
+    // cut to 32 bits.
+    bool CallRemoteFunc(HANDLE hProcess, LPCSTR pProcName, void* pArg, DWORD* pRet)
+    {
+        const LPTHREAD_START_ROUTINE pRoutine = (LPTHREAD_START_ROUTINE) GetProcAddress(GetModuleHandleW(L"Kernel32"), pProcName);
+        if (pRoutine == NULL)
+        {
+            Fail(L"GetProcAddress %S 0x%08x", pProcName, GetLastError());
+            return false;
+        }
+
+        const HANDLE hThread = CreateRemoteThread(hProcess, NULL, 0, pRoutine, pArg, 0, NULL);
+        if (hThread == NULL)
+        {
+            Fail(L"CreateRemoteThread 0x%08x", GetLastError());
+            return false;
+        }
+
+        bool ok = false;
+        if (WaitForSingleObject(hThread, INFINITE) == WAIT_FAILED)
+            Fail(L"WaitForSingleObject 0x%08x", GetLastError());
+        else if (!GetExitCodeThread(hThread, pRet))
+            Fail(L"GetExitCodeThread 0x%08x", GetLastError());
+        else
+            ok = true;
+
+        CloseHandle(hThread);
+        return ok;
+    }
+
+    // Whether the module is loaded in the process. A remote thread's exit code is only 32 bits, which cuts a
+    // 64-bit module handle, so the handle LoadLibrary returns can't be relied on: look for the module instead.
+    bool IsRemoteModuleLoaded(HANDLE hProcess, const std::wstring& path)
+    {
+        std::vector<HMODULE> modules(256);
+        DWORD needed = 0;
+        while (true)
+        {
+            if (!EnumProcessModulesEx(hProcess, modules.data(), (DWORD) (modules.size() * sizeof(HMODULE)), &needed, LIST_MODULES_ALL))
+                return false;
+            if (needed <= modules.size() * sizeof(HMODULE))
+                break;
+            modules.resize(needed / sizeof(HMODULE));   // more loaded since: try again
+        }
+        modules.resize(needed / sizeof(HMODULE));
+
+        for (HMODULE h : modules)
+        {
+            WCHAR name[MAX_PATH];
+            if (GetModuleFileNameExW(hProcess, h, name, ARRAYSIZE(name)) != 0 && _wcsicmp(name, path.c_str()) == 0)
+                return true;
+        }
+        return false;
+    }
+
+    class VirtualAllocDeleter
+    {
+    public:
+        explicit VirtualAllocDeleter(HANDLE hProcess)
+            : hProcess(hProcess)
+        {
+        }
+
+        void operator()(void* p) const
+        {
+            if (p != nullptr)
+                VirtualFreeEx(hProcess, p, 0, MEM_RELEASE);
+        }
+
+    private:
+        HANDLE hProcess;
+    };
+
+    class HandleDeleter
+    {
+    public:
+        typedef HANDLE pointer;
+        void operator()(HANDLE h) const
+        {
+            if (h != NULL)
+                CloseHandle(h);
+        }
+    };
+}
+
+int wmain(int argc, LPCWSTR* argv)
+{
+    if (argc > 1)
+    {
+        fputws(L"RadLineInject - loads the RadLine.dll beside it into the cmd that runs it. It takes no arguments.\n", stderr);
+        return EXIT_FAILURE;
+    }
+
+    const std::wstring folder = GetProgramFolder();
+    if (folder.empty())
+        return Fail(L"GetModuleFileName 0x%08x", GetLastError());
+    const std::wstring dll = folder + L"RadLine.dll";
+    if (!PathFileExistsW(dll.c_str()))
+        return Fail(L"RadLine.dll not found: %s", dll.c_str());
+
+    const DWORD pid = GetParentProcessId();
+    if (pid == 0)
+        return Fail(L"Can't find the process that started this");
+
+    const std::unique_ptr<HANDLE, HandleDeleter> hProcess(OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, FALSE, pid));
+    if (!hProcess)
+        return Fail(L"OpenProcess %u 0x%08x", pid, GetLastError());
+
+    // Only into cmd: RadLine replaces cmd's line editing
+    {
+        WCHAR image[MAX_PATH];
+        DWORD len = ARRAYSIZE(image);
+        if (!QueryFullProcessImageNameW(hProcess.get(), 0, image, &len))
+            return Fail(L"QueryFullProcessImageName 0x%08x", GetLastError());
+        if (_wcsicmp(PathFindFileNameW(image), L"cmd.exe") != 0)
+            return Fail(L"Not run from cmd.exe: %s", image);
+    }
+
+    // A 64-bit program can't load a DLL into a 32-bit cmd, or the other way round
+    if (IsWow64(hProcess.get()) != IsWow64(GetCurrentProcess()))
+        return Fail(L"This cmd is %s: use the %s RadLineInject.exe", IsWow64(hProcess.get()) ? L"32-bit" : L"64-bit", IsWow64(hProcess.get()) ? L"32-bit" : L"64-bit");
+
+    if (IsRemoteModuleLoaded(hProcess.get(), dll))
+        return Fail(L"RadLine is already loaded");
+
+    // The DLL's path and its folder, in the cmd: the folder is the same string cut at its last backslash
+    const size_t size = (dll.size() + 1) * sizeof(WCHAR);
+    const std::unique_ptr<void, VirtualAllocDeleter> pRemote(VirtualAllocEx(hProcess.get(), NULL, size, MEM_COMMIT, PAGE_READWRITE), VirtualAllocDeleter(hProcess.get()));
+    if (!pRemote)
+        return Fail(L"VirtualAllocEx 0x%08x", GetLastError());
+
+    std::wstring folderOnly = folder.substr(0, folder.size() - 1);
+    if (!WriteProcessMemory(hProcess.get(), pRemote.get(), folderOnly.c_str(), (folderOnly.size() + 1) * sizeof(WCHAR), NULL))
+        return Fail(L"WriteProcessMemory 0x%08x", GetLastError());
+
+    DWORD ret = 0;
+    if (!CallRemoteFunc(hProcess.get(), "SetDllDirectoryW", pRemote.get(), &ret))
+        return EXIT_FAILURE;
+    if (!ret)
+        return Fail(L"SetDllDirectory failed");
+
+    bool loaded = false;
+    if (!WriteProcessMemory(hProcess.get(), pRemote.get(), dll.c_str(), size, NULL))
+        Fail(L"WriteProcessMemory 0x%08x", GetLastError());
+    else if (CallRemoteFunc(hProcess.get(), "LoadLibraryW", pRemote.get(), &ret))
+    {
+        loaded = ret != 0 || IsRemoteModuleLoaded(hProcess.get(), dll);
+        if (!loaded)
+            Fail(L"RadLine.dll didn't load");
+    }
+
+    // Back to the default DLL search. cmd's DLL directory before can't be read from here: cmd doesn't set one.
+    CallRemoteFunc(hProcess.get(), "SetDllDirectoryW", nullptr, &ret);
+
+    return loaded ? EXIT_SUCCESS : EXIT_FAILURE;
+}

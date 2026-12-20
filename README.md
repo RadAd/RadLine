@@ -29,17 +29,17 @@ The old files they use are moved to `%TEMP%`, and the next install deletes the o
 Or, without the installer, download the [zip](https://github.com/RadAd/RadLine/releases/latest) and decompress it to `%APPDATA%\Radsoft\RadLine`,
 and add this line to your cmd startup script:
 ```
-call "%APPDATA%\Radsoft\RadLine\InjectRadLine.bat"
+"%APPDATA%\Radsoft\RadLine\%PROCESSOR_ARCHITECTURE%\RadLineInject.exe"
 ```
 
-The installer and the zip have the 64-bit and 32-bit builds, in the folders `AMD64` and `x86`, named as `%PROCESSOR_ARCHITECTURE%` is in each kind of cmd.
-`InjectRadLine.bat` loads the one that matches the cmd running it, so the same line works in the 32-bit cmd (`%windir%\SysWOW64\cmd.exe`) too.
+The installer and the zip have the 64-bit and 32-bit builds, in the folders `AMD64` and `x86`, named as `%PROCESSOR_ARCHITECTURE%` is in each kind of cmd,
+so the same line loads the one that matches, in the 32-bit cmd (`%windir%\SysWOW64\cmd.exe`) too.
 The scripts are at the top of the folder, shared by both.
 
 How it works
 ------------
 
-`InjectRadLine.bat` runs `RLoadDll.exe`, which injects `RadLine.dll` into the `cmd.exe` process.
+`RadLineInject.exe` loads the `RadLine.dll` beside it into the `cmd.exe` that runs it.
 
 On startup `RadLine.dll` replaces the `ReadConsole` function with its own, so it sees each command line as it is read,
 and the `GetEnvironmentVariable` function, to add dynamic environment variables.
