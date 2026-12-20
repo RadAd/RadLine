@@ -369,9 +369,12 @@ local function installed(exe)
     return #FindPathExeFiles(exe .. ".") > 0
 end
 
+-- Windows names (variables, registry keys, files) ignore case, and differ in case between machines:
+-- the runner has Path and HKCU\SOFTWARE where another machine has PATH and HKCU\Software
 local function contains(list, v)
     local n = 0
-    for _, x in ipairs(list) do if x == v then n = n + 1 end end
+    v = v:lower()
+    for _, x in ipairs(list) do if x:lower() == v then n = n + 1 end end
     return n
 end
 
