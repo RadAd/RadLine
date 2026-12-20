@@ -1,7 +1,7 @@
 // RadLineInject: loads RadLine into the cmd that runs it.
 //   "%APPDATA%\Radsoft\RadLine\%PROCESSOR_ARCHITECTURE%\RadLineInject.exe"     in the cmd to load RadLine into
 // It takes no arguments: it loads the RadLine.dll beside it into its parent process, which must be a
-// cmd.exe of the same kind (64-bit or 32-bit) as itself, with the DLL's folder as the DLL directory
+// cmd.exe for the same machine (x64, x86) as itself, with the DLL's folder as the DLL directory
 // while it loads, so RadLine.dll finds Lua54.dll beside it.
 // It does nothing if its stdin, the cmd's, isn't the console: a cmd reading a file or a pipe has no use for RadLine.
 // It says nothing when RadLine loads; otherwise it says why on stderr and exits with 1.
@@ -65,10 +65,31 @@ namespace
         return std::wstring(path.data()) + L'\\';
     }
 
-    bool IsWow64(HANDLE hProcess)
+    // The machine a process's code is for: IMAGE_FILE_MACHINE_AMD64, _I386, _ARM64... or _UNKNOWN.
+    // IsWow64Process can't tell: on ARM64 Windows it is FALSE both for a native ARM64 process and for an x64 one,
+    // which runs emulated, not under WOW64.
+    USHORT GetProcessMachine(HANDLE hProcess)
     {
-        BOOL bWow64 = FALSE;
-        return IsWow64Process(hProcess, &bWow64) && bWow64;
+        PROCESS_MACHINE_INFORMATION info = {};
+        if (GetProcessInformation(hProcess, ProcessMachineTypeInfo, &info, sizeof(info)))  // Windows 11
+            return info.ProcessMachine;
+        // Windows 10, which has no x64 emulation on ARM64: a process not under WOW64 is the machine's own kind
+        USHORT process = IMAGE_FILE_MACHINE_UNKNOWN, native = IMAGE_FILE_MACHINE_UNKNOWN;
+        if (IsWow64Process2(hProcess, &process, &native))
+            return process != IMAGE_FILE_MACHINE_UNKNOWN ? process : native;
+        return IMAGE_FILE_MACHINE_UNKNOWN;
+    }
+
+    LPCWSTR MachineName(USHORT machine)
+    {
+        switch (machine)
+        {
+        case IMAGE_FILE_MACHINE_AMD64:  return L"64-bit (x64)";
+        case IMAGE_FILE_MACHINE_I386:   return L"32-bit (x86)";
+        case IMAGE_FILE_MACHINE_ARM64:  return L"ARM64";
+        case IMAGE_FILE_MACHINE_ARMNT:  return L"ARM";
+        default:                        return L"of an unknown kind";
+        }
     }
 
     // Runs a kernel32 function in the process, with one argument, and returns the thread's exit code: its result
@@ -247,9 +268,14 @@ int wmain(int argc, LPCWSTR* argv)
             return Fail(L"Not run from cmd.exe: %s", image);
     }
 
-    // A 64-bit program can't load a DLL into a 32-bit cmd, or the other way round
-    if (IsWow64(hProcess.get()) != IsWow64(GetCurrentProcess()))
-        return Fail(L"This cmd is %s: use the %s RadLineInject.exe", IsWow64(hProcess.get()) ? L"32-bit" : L"64-bit", IsWow64(hProcess.get()) ? L"32-bit" : L"64-bit");
+    // RadLine's code must be for the same machine as the cmd: a 64-bit RadLineInject.exe can't load into a 32-bit
+    // cmd, the other way round, or into an ARM64 cmd (which an x64 one runs beside, emulated)
+    {
+        const USHORT cmdMachine = GetProcessMachine(hProcess.get());
+        const USHORT ownMachine = GetProcessMachine(GetCurrentProcess());
+        if (cmdMachine == IMAGE_FILE_MACHINE_UNKNOWN || cmdMachine != ownMachine)
+            return Fail(L"This cmd is %s and this RadLineInject.exe is %s: they must be the same", MachineName(cmdMachine), MachineName(ownMachine));
+    }
 
     // From here or elsewhere: two RadLines would both hook cmd
     const std::wstring already = FindRadLine(hProcess.get());

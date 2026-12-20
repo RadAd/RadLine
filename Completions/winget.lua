@@ -53,6 +53,11 @@ local function WingetComplete(params, p, seconds)
     end
     local line = table.concat(words, " ")
     local word = (params[p] or ""):gsub('"', '')
+    -- cmd runs this command: the \" in arg() aren't quotes to cmd, so in a word typed in quotes an &, |, < or >
+    -- would be outside quotes and run the rest as a command, ^ and % would change it. No completion then.
+    if line:find('[&|<>^%%]') then
+        return {}
+    end
     local cmd = string.format('winget complete --word %s --commandline %s --position %d 2> NUL',
         arg(word), arg(line), #line)
     local f = {}

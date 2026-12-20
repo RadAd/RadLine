@@ -63,6 +63,10 @@ namespace
                 if (e != std::wstring_view::npos && e > i + 1)
                 {
                     std::wstring name(line.substr(i + 1, e - i - 1));
+                    // %[cmd]% runs a command and %{lua}% Lua code: don't run them twice, or cut short at a ':' in
+                    // them (%[dir c:\]%), or with a ??default (%[git x]??none%). They are RadLine's, not real variables.
+                    if (name.front() == L'[' || name.front() == L'{')
+                        return false;
                     const size_t colon = name.find(L':');
                     const bool modified = colon != std::wstring::npos;     // %var:~n,m% or %var:a=b%
                     if (modified)
@@ -71,8 +75,6 @@ namespace
                     std::wstring value;
                     if (!name.empty())
                         value = GetEnv(name.c_str(), true);
-                    if (value.empty() && name.size() >= 2 && ((name.front() == L'[' && name.back() == L']') || (name.front() == L'{' && name.back() == L'}')))
-                        return false;   // %[cmd]% runs a command and %{lua}% Lua code, don't run them twice
                     // RadLine dynamic variables (RADLINE_DIR, Lua variables) - cmd will expand these through the hook
                     if (value.empty() && !name.empty())
                         value = GetEnv(name.c_str());
@@ -782,20 +784,25 @@ extern "C" {
                 const wchar_t replace[] = L"%USERPROFILE%";
                 // ReadConsoleW doesn't null terminate, bufstring does so the search stays within the line
                 bufstring cmd(reinterpret_cast<WCHAR*>(lpBuffer), nNumberOfCharsToRead, *lpNumberOfCharsRead);
-                const wchar_t* start = cmd.begin();
-                const wchar_t* found;
-                while ((found = wcschr(start, L'~')) != nullptr)
+                // A ~ is the profile only at the start of an argument: ~, ~\dir, "~\dir", x=~\dir. One inside quoted
+                // text (git commit -m "a ~ b") is left alone, so quotes are tracked.
+                const auto argStart = [&cmd](size_t j) { return j == 0 || wcschr(L" =", cmd.begin()[j - 1]) != nullptr; };
+                bool inQuote = false;
+                for (size_t i = 0; i < cmd.length(); ++i)
                 {
-                    const ptrdiff_t i = found - cmd.begin();
-                    if ((i == 0 || (i >= 1 && wcschr(L" =", found[-1]) != nullptr) || (i >= 2 && found[-1] == L'\"' && wcschr(L" =", found[-2]) != nullptr))
-                        && found[1] != L'\0' && wcschr(L"\r\\ \"", found[1]) != nullptr)
+                    const wchar_t* found = cmd.begin() + i;
+                    if (*found == L'"')
+                        inQuote = !inQuote;
+                    if (*found != L'~')
+                        continue;
+                    // In quotes only right after the opening quote, which starts the argument
+                    const bool atStart = inQuote ? (i >= 1 && found[-1] == L'"' && argStart(i - 1)) : argStart(i);
+                    if (atStart && i + 1 < cmd.length() && wcschr(L"\r\\ \"", found[1]) != nullptr)
                     {
                         if (!cmd.replace(found, 1, replace))
                             break;  // Doesn't fit, leave the rest unchanged
-                        start = found + ARRAYSIZE(replace) - 1;
+                        i += ARRAYSIZE(replace) - 2;    // past the replacement, which has no quotes
                     }
-                    else
-                        start = found + 1;
                 }
                 *lpNumberOfCharsRead = static_cast<DWORD>(cmd.length());
             }
