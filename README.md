@@ -42,14 +42,14 @@ RadLine is set up with environment variables:
 
 | Variable | Default | |
 |----------|---------|-|
-| `RADLINE` | `1` | `0` off, `1` cmd's own line editor, `2` RadLine's own line editor |
+| `RADLINE` | `2` | `0` off, `1` cmd's own line editor, `2` RadLine's own line editor |
 | `RADLINE_HIGHLIGHT` | `1` | `0` turns off [syntax highlighting](#syntax-highlighting) |
 | `RADLINE_TILDE` | `1` | `0` turns off [expanding `~`](#expand-tilde) |
 | `RADLINE_AUTO_TERMINATE_BATCH` | `0` | `1` [answers `Terminate batch job (Y/N)?`](#auto-terminate-batch-file) |
 | `RADLINE_PRE` | | a command to [run before each command](#pre-and-post-command-execution) |
 | `RADLINE_POST` | | a command to [run after each command](#pre-and-post-command-execution) |
 | `RADLINE_PREPOST_LINES` | `1` | `0` [joins](#joined-into-one-line) the pre and post commands into the command's line |
-| `RAD_HISTORY_PIPE` | | a program to [pick from the history](#history) with F7 |
+| `RAD_HISTORY_PIPE` | | a program to [pick from the history](#history) with F7, in place of the list |
 
 Command line completion
 -----------------------
@@ -101,19 +101,30 @@ Run the tests with `lua tests\run.lua` (add `-q` to show only failures, skips an
 RadLine's line editor
 ---------------------
 
-`set RADLINE=2` replaces cmd's own line editor with RadLine's, which adds syntax highlighting and a history picker.
+RadLine replaces cmd's own line editor with its own, which adds syntax highlighting, a history list and more keys.
+`set RADLINE=1` goes back to cmd's own editor (completion still works with Tab).
 
 | Key | |
 |-----|-|
 | Left, Right | move the cursor, a word at a time with Ctrl |
 | Home, End | move to the start or end of the line |
-| Up, Down | the previous or next command in the history |
+| Ctrl+Home, Ctrl+End | delete to the start or end of the line |
+| Up, Down (or F5) | the previous or next command in the history |
+| Page Up, Page Down | the oldest or newest command in the history |
+| F8 | the next older command that starts with the text before the cursor |
+| F1, F3 | copy one character, or the rest, of the last command |
+| F2 _x_ | copy the last command up to the character _x_ |
+| F4 _x_ | delete up to the character _x_ |
+| F6 | insert Ctrl+Z (end of file) |
 | Backspace, Delete | delete a character, or a word with Ctrl |
 | Esc | clear the line |
 | Insert | switch between insert and overwrite |
-| Ctrl+V | paste |
-| Ctrl+Z | undo |
+| Ctrl+V | paste: each line but the last runs as a command, as if typed, and the last is left to edit |
+| Ctrl+C | drop the line |
+| Ctrl+Z, Ctrl+Y | undo, redo |
 | F7 | [pick from the history](#history) |
+| F9 | recall a command by its number: 0 is the oldest, as the F7 list numbers them |
+| Alt+F7 | clear the history |
 | Tab, Ctrl+E | [complete, expand variables](#command-line-completion) |
 
 ### Syntax highlighting
@@ -139,7 +150,10 @@ cmd's own line editor (`RADLINE=1`) isn't coloured: it echoes the keys itself, s
 
 ### History
 
-F7 runs the program in `RAD_HISTORY_PIPE` with the command history as its input.
+F7 shows the command history in a list, as cmd's own editor does: Up, Down, Page Up, Page Down, Home and End move,
+Enter puts the command on the line to edit or run, and Esc closes the list.
+
+With `RAD_HISTORY_PIPE` set, F7 runs that program instead, with the command history as its input.
 The line it outputs replaces the command line. For example, with [fzf](https://github.com/junegunn/fzf):
 ```
 set RAD_HISTORY_PIPE=fzf --tac

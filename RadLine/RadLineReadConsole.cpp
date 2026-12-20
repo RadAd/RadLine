@@ -561,7 +561,7 @@ extern "C" {
         if (pInputControl != nullptr)
             DebugOut(TEXT("RadLine   PCONSOLE_READCONSOLE_CONTROL %d %d 0x%08x 0x%08x\n"), pInputControl->nLength, pInputControl->nInitialChars, pInputControl->dwCtrlWakeupMask, pInputControl->dwControlKeyState);
 
-        const int enabled = GetEnvironmentInt(L"RADLINE", 1);
+        const int enabled = GetEnvironmentInt(L"RADLINE", 2);
 
         const HANDLE hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
 
