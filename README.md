@@ -62,6 +62,7 @@ RadLine is set up with environment variables:
 | `RADLINE_POST` | | a command to [run after each command](#pre-and-post-command-execution) |
 | `RADLINE_PREPOST_LINES` | `1` | `0` [joins](#joined-into-one-line) the pre and post commands into the command's line |
 | `RAD_HISTORY_PIPE` | | a program to [pick from the history](#history) with F7, in place of the list |
+| `RADLINE_WINGET_PACKAGES` | `0` | `1` [completes](#command-line-completion) winget package names: it searches the online sources, 2-5 s, cached for an hour |
 
 Command line completion
 -----------------------
