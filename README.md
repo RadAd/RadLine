@@ -183,10 +183,16 @@ set RAD_HISTORY_PIPE=fzf --tac --query="%RAD_LINE%"
 
 `RadLineHistory.ps1`, in the install folder, prints a cmd's history, oldest first.
 RadLine serves it on the named pipe `\\.\pipe\radline.<pid>` to the same user only.
+It is the history of the line editor `RADLINE` selects: RadLine's own, or cmd's (as `doskey /history` shows it).
 With no `-Id` it reads the history of the cmd it was started from. `-List` shows the cmds running RadLine.
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File "%APPDATA%\Radsoft\RadLine\RadLineHistory.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%APPDATA%\Radsoft\RadLine\RadLineHistory.ps1" -Id 1234
+```
+As a `doskey` macro, `$*` passes the rest of the line on, so the output can be piped or redirected (`hist | clip`, `hist > hist.txt`)
+and options given (`hist -List`). Without it the rest of the line is dropped and the history goes to the console:
+```
+doskey hist=powershell -NoProfile -ExecutionPolicy Bypass -File "%APPDATA%\Radsoft\RadLine\RadLineHistory.ps1" $*
 ```
 
 Auto terminate batch file

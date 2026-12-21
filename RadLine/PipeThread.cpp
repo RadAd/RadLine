@@ -4,10 +4,12 @@
 #include <tchar.h>
 
 #include "Debug.h"
+#include "WinHelpers.h"
 
 #include <RadReadConsole.h>
 
 #include <sddl.h>
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -83,6 +85,53 @@ namespace
         HANDLE m_hThread;
         HANDLE m_hTimer = NULL;
     };
+
+    BOOL WriteAll(HANDLE hOutput, const void* data, DWORD cbBytes)
+    {
+        DWORD cbBytesWritten = 0;
+        return WriteFile(hOutput, data, cbBytes, &cbBytesWritten, nullptr) && cbBytesWritten == cbBytes;
+    }
+
+    // The history cmd's own line editor keeps (RADLINE=0 or 1), as doskey /history shows it: the console keeps it
+    // for each exe name, oldest first. Written as WriteHistory writes RadLine's: each command followed by "\n".
+    BOOL WriteConsoleHistory(HANDLE hOutput)
+    {
+        // Declared in consoleapi3.h, exported by kernel32.dll but not in kernel32.lib
+        typedef DWORD(APIENTRY* GetConsoleCommandHistoryLengthWFunc)(LPWSTR ExeName);
+        typedef DWORD(APIENTRY* GetConsoleCommandHistoryWFunc)(LPWSTR Commands, DWORD CommandBufferLength, LPWSTR ExeName);
+        const HMODULE hKernel32 = GetModuleHandleW(L"kernel32.dll");
+        if (hKernel32 == NULL)
+            return FALSE;
+        const auto pGetConsoleCommandHistoryLengthW = reinterpret_cast<GetConsoleCommandHistoryLengthWFunc>(GetProcAddress(hKernel32, "GetConsoleCommandHistoryLengthW"));
+        const auto pGetConsoleCommandHistoryW = reinterpret_cast<GetConsoleCommandHistoryWFunc>(GetProcAddress(hKernel32, "GetConsoleCommandHistoryW"));
+        if (pGetConsoleCommandHistoryLengthW == nullptr || pGetConsoleCommandHistoryW == nullptr)
+            return FALSE;
+
+        WCHAR path[MAX_PATH];
+        const DWORD len = GetModuleFileNameW(NULL, path, ARRAYSIZE(path));
+        if (len == 0 || len >= ARRAYSIZE(path))
+            return FALSE;
+        WCHAR* exeName = wcsrchr(path, L'\\');
+        exeName = exeName != nullptr ? exeName + 1 : path;
+
+        const DWORD cbLength = pGetConsoleCommandHistoryLengthW(exeName);
+        if (cbLength == 0)
+            return TRUE;
+        std::vector<WCHAR> commands(cbLength / sizeof(WCHAR) + 1, L'\0');
+        const DWORD cbRead = pGetConsoleCommandHistoryW(commands.data(), cbLength, exeName);
+        if (cbRead == 0)
+            return FALSE;
+
+        // Null-separated commands
+        const WCHAR* const end = commands.data() + std::min<size_t>(cbRead / sizeof(WCHAR), commands.size() - 1);
+        for (const WCHAR* p = commands.data(); p < end; p += wcslen(p) + 1)
+        {
+            const DWORD cb = DWORD(wcslen(p) * sizeof(WCHAR));
+            if (!WriteAll(hOutput, p, cb) || !WriteAll(hOutput, L"\n", sizeof(WCHAR)))
+                return FALSE;
+        }
+        return TRUE;
+    }
 }
 
 DWORD WINAPI PipeThread(LPVOID lpvParam)
@@ -160,7 +209,13 @@ DWORD WINAPI PipeThread(LPVOID lpvParam)
                 buffer[cbBytesRead / sizeof(TCHAR)] = TEXT('\0');
 
                 if (_tcscmp(buffer, TEXT("hist\n")) == 0)
-                    WriteHistory(hPipe);
+                {
+                    // The history of the line editor in use now: RadLine's own only has the lines read with it
+                    if (GetEnvironmentInt(L"RADLINE", 2) == 2)
+                        WriteHistory(hPipe);
+                    else
+                        WriteConsoleHistory(hPipe);
+                }
 
                 FlushFileBuffers(hPipe);
             }
