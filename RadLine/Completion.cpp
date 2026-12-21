@@ -187,6 +187,87 @@ namespace {
         else
             return 0;
     }
+
+    // A spinner after the end of the line while a completion takes a while (eg winget searching for packages).
+    // Shown only once the completion has taken ShowAfterMs. It runs on a timer thread while this thread is in Lua,
+    // writing only with the WriteConsoleOutput functions, which don't move the cursor or scroll. The text it
+    // covers is put back when it is stopped, before Complete writes anything.
+    class BusyIndicator
+    {
+    public:
+        BusyIndicator(HANDLE hConsoleOutput, COORD pos, SHORT width)
+            : m_hConsoleOutput(hConsoleOutput)
+        {
+            CONSOLE_SCREEN_BUFFER_INFO csbi = {};
+            if (!GetConsoleScreenBufferInfo(hConsoleOutput, &csbi) || pos.Y < 0 || pos.Y >= csbi.dwSize.Y || pos.X < 0)
+                return;
+            // On the line's own row: the text if it fits, else just the spinner, else nothing
+            const SHORT room = width - pos.X;
+            if (room >= (SHORT) ARRAYSIZE(Text) - 1)
+                m_length = ARRAYSIZE(Text) - 1;
+            else if (room >= 1)
+                m_length = 1;
+            else
+                return;
+            m_pos = pos;
+            m_attribute = FOREGROUND_INTENSITY | (csbi.wAttributes & BACKGROUND_ALL);
+            if (!CreateTimerQueueTimer(&m_hTimer, NULL, OnTimer, this, ShowAfterMs, FrameMs, WT_EXECUTEINTIMERTHREAD))   // one at a time
+                m_hTimer = NULL;
+        }
+
+        ~BusyIndicator()
+        {
+            // INVALID_HANDLE_VALUE: wait for a callback that is running to finish
+            if (m_hTimer != NULL)
+                DeleteTimerQueueTimer(NULL, m_hTimer, INVALID_HANDLE_VALUE);
+            if (m_saved)
+            {
+                SMALL_RECT sr = { m_pos.X, m_pos.Y, SHORT(m_pos.X + m_length - 1), m_pos.Y };
+                WriteConsoleOutputW(m_hConsoleOutput, m_under, COORD({ m_length, 1 }), COORD({ 0, 0 }), &sr);
+            }
+        }
+
+        BusyIndicator(const BusyIndicator&) = delete;
+        BusyIndicator& operator=(const BusyIndicator&) = delete;
+
+    private:
+        static constexpr DWORD ShowAfterMs = 250;
+        static constexpr DWORD FrameMs = 100;
+        static constexpr WCHAR Text[] = L"| completing...";
+        static constexpr WCHAR Frames[] = L"|/-\\";
+        static constexpr WORD BACKGROUND_ALL = BACKGROUND_BLUE | BACKGROUND_GREEN | BACKGROUND_RED | BACKGROUND_INTENSITY;
+
+        static VOID CALLBACK OnTimer(PVOID lpParameter, BOOLEAN)
+        {
+            static_cast<BusyIndicator*>(lpParameter)->Draw();
+        }
+
+        void Draw()
+        {
+            if (!m_saved)
+            {
+                SMALL_RECT sr = { m_pos.X, m_pos.Y, SHORT(m_pos.X + m_length - 1), m_pos.Y };
+                if (!ReadConsoleOutputW(m_hConsoleOutput, m_under, COORD({ m_length, 1 }), COORD({ 0, 0 }), &sr))
+                    return;
+                m_saved = true;
+                DWORD written = 0;
+                FillConsoleOutputAttribute(m_hConsoleOutput, m_attribute, m_length, m_pos, &written);
+                WriteConsoleOutputCharacterW(m_hConsoleOutput, Text, m_length, m_pos, &written);
+            }
+            DWORD written = 0;
+            WriteConsoleOutputCharacterW(m_hConsoleOutput, &Frames[m_frame], 1, m_pos, &written);
+            m_frame = (m_frame + 1) % (ARRAYSIZE(Frames) - 1);
+        }
+
+        HANDLE m_hConsoleOutput;
+        HANDLE m_hTimer = NULL;
+        COORD m_pos = {};
+        SHORT m_length = 0;
+        WORD m_attribute = 0;
+        CHAR_INFO m_under[ARRAYSIZE(Text) - 1] = {};
+        bool m_saved = false;
+        int m_frame = 0;
+    };
 };
 
 SHORT DisplayPotentials(const HANDLE hConsoleOutput, const std::vector<std::wstring>& list, const COORD size, SHORT below, Extra* extra)
@@ -309,7 +390,13 @@ void Complete(const HANDLE hConsoleOutput, bufstring& line, size_t* i, Extra* ex
 
     std::wstring msg;
     std::size_t rp = 0;
-    const std::vector<std::wstring> list = findPotential(line, luaParams, luaParams.cbegin() + std::distance(params.cbegin(), p), substr.length(), &rp, msg);
+    std::vector<std::wstring> list;
+    {
+        // One space after the end of the line
+        const COORD busypos = Add(GetConsoleCursorPosition(hConsoleOutput), (SHORT) (line.length() - *i + 1), size.X);
+        const BusyIndicator busy(hConsoleOutput, busypos, size.X);
+        list = findPotential(line, luaParams, luaParams.cbegin() + std::distance(params.cbegin(), p), substr.length(), &rp, msg);
+    }
     // FindPotential can return any position: keep it within the text it was given
     if (rp > substr.length())
         rp = substr.length();

@@ -70,6 +70,7 @@ This was the main reason for creating this utility. Press Tab to complete the wo
 Completion is looked up using the lua script [RadLine.lua](RadLine.lua).
 The function `FindPotential` is called with the current command line and returns an array of potential matches.
 When there is more than one, they are listed under the current line.
+A completion that takes a while (eg winget package names with `RADLINE_WINGET_PACKAGES=1`) shows a spinner after the line until it is done.
 
 Ctrl+E expands the environment variables in the line, so you can see or change what will run.
 
