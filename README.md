@@ -181,6 +181,14 @@ so fzf can start searching for what has been typed (in a batch file, write `%%RA
 set RAD_HISTORY_PIPE=fzf --tac --query="%RAD_LINE%"
 ```
 
+`RadLineHistory.ps1`, in the install folder, prints a cmd's history, oldest first.
+RadLine serves it on the named pipe `\\.\pipe\radline.<pid>` to the same user only.
+With no `-Id` it reads the history of the cmd it was started from. `-List` shows the cmds running RadLine.
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File "%APPDATA%\Radsoft\RadLine\RadLineHistory.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%APPDATA%\Radsoft\RadLine\RadLineHistory.ps1" -Id 1234
+```
+
 Auto terminate batch file
 -------------------------
 

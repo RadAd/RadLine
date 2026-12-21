@@ -54,6 +54,9 @@
     <CopyFileToFolders Include="..\Utils.lua">
       <Filter>Scripts</Filter>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\RadLineHistory.ps1">
+      <Filter>Scripts</Filter>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\Completions\bat.lua">
       <Filter>Scripts\Completions</Filter>
     </CopyFileToFolders>
